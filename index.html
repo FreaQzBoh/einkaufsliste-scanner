@@ -113,6 +113,31 @@ label.f{display:block;font-size:13px;color:var(--mu);font-weight:600;margin:0 0 
 .kli.er{color:var(--er)}
 .klc{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:8px 10px;margin-bottom:6px;font-size:14px}
 .klc .btn{margin-top:6px}
+.sp{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px;vertical-align:baseline;flex:none}
+i.sp{font-style:normal}
+.chips button small{opacity:.7;font-size:12px}
+.seg.sm{margin-bottom:0;flex:1}.seg.sm button{padding:7px 4px;font-size:14px}
+.ptbar{margin-bottom:8px}
+.ptbar2{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.ptbar2 select{width:auto;flex:none;max-width:42%;padding:8px 8px;font-size:14px}
+.ptbar2 .btn{padding:8px 10px;font-size:13px}
+.btn.sm{padding:6px 10px;font-size:14px}
+.pc{display:flex;gap:10px;background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px;margin-bottom:8px;box-shadow:var(--sh);content-visibility:auto;contain-intrinsic-size:auto 140px}
+.pimg{width:76px;height:76px;flex:none;border-radius:10px;background:#fff;border:1px solid var(--bd);display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:28px}
+.pimg img{width:100%;height:100%;object-fit:contain}
+.pb{flex:1;min-width:0}
+.pst{font-size:12px;color:var(--mu);display:flex;align-items:center}
+.pn{font-weight:600;overflow-wrap:anywhere}
+.pu{font-size:13px;color:var(--mu);overflow-wrap:anywhere}
+.pp{margin-top:2px}.pp b{font-size:20px}.pp s{color:var(--mu);font-size:14px}.pv{font-size:12px;color:var(--ac2);font-weight:700}
+.pa{margin-top:6px}
+.ptmore{width:100%;margin:6px 0 12px}
+.ptinfo{font-size:13px;color:var(--mu);margin:8px 0 12px;background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:8px 10px}
+.ptinfo summary{cursor:pointer;font-weight:600;color:var(--tx)}
+.ptinfo .pti{margin-top:8px;overflow-wrap:anywhere}
+.ptinfo a{color:var(--ac2);font-weight:600}
+.klc .sp{margin-right:6px}
+
 </style>
 </head>
 <body>
@@ -121,12 +146,14 @@ label.f{display:block;font-size:13px;color:var(--mu);font-weight:600;margin:0 0 
   <section class="tab on" id="tab-liste"></section>
   <section class="tab" id="tab-scanner"></section>
   <section class="tab" id="tab-vorrat"></section>
+  <section class="tab" id="tab-preise"></section>
 </main>
 <button class="fab" id="fab" aria-label="Artikel hinzufügen">+</button>
 <nav>
   <button data-tab="liste" class="on"><span>🛒</span>Liste<i class="bd hide" id="bd-liste"></i></button>
   <button data-tab="scanner"><span>📷</span>Scanner</button>
   <button data-tab="vorrat"><span>🥫</span>Vorrat<i class="bd hide" id="bd-vorrat"></i></button>
+  <button data-tab="preise"><span>🏷</span>Preise</button>
 </nav>
 <div id="toastBox"></div>
 <input type="file" id="impFile" accept="application/json,.json" class="hide">
@@ -213,44 +240,65 @@ function opts(list,sel){return list.map(function(u){return '<option'+(u===sel?' 
 
 /* ---------- Tabs ---------- */
 var cur='liste';
-var TITLES={liste:'🛒 Einkaufsliste',scanner:'📷 Barcode-Scanner',vorrat:'🥫 Lebensmittelvorrat'};
+var TITLES={liste:'🛒 Einkaufsliste',scanner:'📷 Barcode-Scanner',vorrat:'🥫 Lebensmittelvorrat',preise:'🏷 Preise & Angebote'};
 function showTab(t){
   cur=t;
-  ['liste','scanner','vorrat'].forEach(function(k){$('tab-'+k).classList.toggle('on',k===t);});
+  ['liste','scanner','vorrat','preise'].forEach(function(k){$('tab-'+k).classList.toggle('on',k===t);});
   document.querySelectorAll('nav button').forEach(function(b){b.classList.toggle('on',b.getAttribute('data-tab')===t);});
   $('ttl').textContent=TITLES[t];
-  $('fab').classList.toggle('hide',t==='scanner');
+  $('fab').classList.toggle('hide',t==='scanner'||t==='preise');
   if(t!=='scanner')stopScan();
   render();window.scrollTo(0,0);
 }
 function render(){
-  if(cur==='liste')renderListe();else if(cur==='scanner')renderScanner();else renderVorrat();
+  if(cur==='liste')renderListe();else if(cur==='scanner')renderScanner();else if(cur==='preise')renderPreise();else renderVorrat();
   var open=S.items.filter(function(i){return !i.done;}).length;
   var low=lowItems().length;
   setBadge('bd-liste',open);setBadge('bd-vorrat',low);
 }
 function setBadge(id,n){var e=$(id);e.textContent=n;e.classList.toggle('hide',!n);}
 
-/* ======================= KAUFLAND-PREISE (Snapshot kaufland-preise.json) ======================= */
+/* ======================= PREISE (Snapshot kaufland-preise.json: Kaufland, EDEKA, ALDI Nord) ======================= */
 var KLKEY='einkaufsliste_kaufland_v1';
-var KL={data:null,list:[],byEan:{},byId:{},memo:{},state:'laden'};
+var KL={data:null,list:[],byEan:{},byId:{},memo:{},state:'laden',ver:0,stores:{},order:[],offers:[],regAll:[],regList:[],regByEan:{}};
+var STORE_DEF={kaufland:{name:'Kaufland',color:'#e10915'},edeka:{name:'EDEKA',color:'#0a5ba8'},aldi:{name:'ALDI Nord',color:'#00a0e1'}};
+var GROUP2CAT={'Obst & Gemüse':'Obst & Gemüse','Fleisch, Fisch & Wurst':'Fleisch & Fisch','Milch, Käse & Eier':'Milch & Käse','Brot & Backwaren':'Brot & Backwaren','Getränke':'Getränke','Süßes & Snacks':'Süßes & Snacks','Tiefkühl & Fertiggerichte':'Tiefkühl','Vorrat & Konserven':'Konserven & Trockenware','Drogerie & Haushalt':'Drogerie','Tierbedarf':'Sonstiges','Sonstiges':'Sonstiges'};
 var KL_STOP={und:1,oder:1,mit:1,von:1,fuer:1,der:1,die:1,das:1,ein:1,eine:1,den:1,dem:1,stk:1,stueck:1,packung:1,pack:1,pkg:1,flasche:1,dose:1,glas:1,gramm:1,liter:1,versch:1,sorten:1};
+function stName(s){return (KL.stores[s]&&KL.stores[s].name)||(STORE_DEF[s]&&STORE_DEF[s].name)||String(s||'Kaufland');}
+function stColor(s){return (KL.stores[s]&&KL.stores[s].color)||(STORE_DEF[s]&&STORE_DEF[s].color)||'#888';}
 function pad2(n){return (n<10?'0':'')+n;}
 function todayISO(){var d=new Date();return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate());}
 function dShort(iso){var m=/^\d{4}-(\d{2})-(\d{2})$/.exec(iso||'');return m?m[2]+'.'+m[1]+'.':'';}
 function klNorm(t){return String(t||'').toLowerCase().replace(/ß/g,'ss').normalize('NFD').replace(/[\u0300-\u036f]/g,'');}
 function klTokens(t){return klNorm(t).split(/[^a-z0-9]+/).filter(function(x){return x.length>=3&&!/^\d/.test(x)&&!KL_STOP[x];});}
 function klStem(t){return t.length>4?t.replace(/(en|er|e|n|s)$/,''):t;}
-function klStatus(p){var t=todayISO();return t<p.validFrom?'soon':t>p.validTo?'old':'now';}
+function klStatus(p){if(p.reg)return 'reg';var t=todayISO();return t<p.validFrom?'soon':t>p.validTo?'old':'now';}
 function klWhen(p){return klStatus(p)==='soon'?'Angebot ab '+dShort(p.validFrom)+' bis '+dShort(p.validTo):'Angebot gültig bis '+dShort(p.validTo);}
 function klStand(){return KL.data?dDE(KL.data.checkedDate):'';}
-function klRef(p){return {id:p.id,name:p.name,price:p.price,validFrom:p.validFrom,validTo:p.validTo,checked:KL.data?KL.data.checkedDate:''};}
+function storeStand(s){var st=KL.stores[s];var d=(st&&st.checkedAt)?String(st.checkedAt).slice(0,10):(KL.data?KL.data.checkedDate:'');return d;}
+function ageDays(iso){return iso?Math.round((today0()-new Date(iso+'T00:00:00'))/86400000):0;}
+function regSrcLabel(p){return p.src==='official'?({aldi:'aldi-nord.de'}[p.s]||'Website des Händlers'):'Community';}
+function regLabel(p){return 'Normalpreis ('+regSrcLabel(p)+', Stand '+dDE(p.date)+')';}
+function klRef(p){var r={id:p.id,name:p.name,price:p.price,validFrom:p.validFrom||'',validTo:p.validTo||'',checked:p.reg?(p.date||''):storeStand(p.s||'kaufland'),s:p.s||'kaufland'};if(p.reg)r.reg=1;return r;}
 function klSearchUrl(n){return 'https://www.kaufland.de/s/?search_value='+encodeURIComponent(n||'');}
 function klSet(d,fromCache){
-  KL.data=d;KL.list=[];KL.byEan={};KL.byId={};KL.memo={};KL.state=fromCache?'cache':'ok';
-  d.products.forEach(function(p){
-    var e={p:p,t:klTokens(p.name).map(klStem)};KL.list.push(e);KL.byId[p.id]=p;
+  KL.data=d;KL.ver++;KL.list=[];KL.byEan={};KL.byId={};KL.memo={};KL.offers=[];KL.regAll=[];KL.regList=[];KL.regByEan={};KL.state=fromCache?'cache':'ok';
+  KL.stores=d.stores||{kaufland:{name:'Kaufland',checkedAt:d.checkedAt,status:'ok',offerCount:d.products.length}};
+  var ord=['kaufland','edeka','aldi'];Object.keys(KL.stores).forEach(function(k){if(ord.indexOf(k)<0)ord.push(k);});KL.order=ord;
+  function addOffer(p,s){
+    p.s=s;var e={p:p,t:klTokens(p.name).map(klStem)};KL.list.push(e);KL.byId[p.id]=p;KL.offers.push(p);
     if(p.ean){(KL.byEan[p.ean]=KL.byEan[p.ean]||[]).push(p);}
+  }
+  d.products.forEach(function(p){addOffer(p,'kaufland');});
+  var oth=d.others||{};Object.keys(oth).forEach(function(s){oth[s].forEach(function(p){addOffer(p,s);});});
+  var reg=d.regular||{};
+  Object.keys(reg).forEach(function(s){
+    reg[s].forEach(function(r,n){
+      r.s=s;r.reg=1;r.id='r|'+s+'|'+n;r.unit=r.qty||'';
+      KL.byId[r.id]=r;KL.regAll.push(r);
+      if(r.ean){(KL.regByEan[r.ean]=KL.regByEan[r.ean]||[]).push(r);}
+      else KL.regList.push({p:r,t:klTokens(r.name+' '+(r.brand||'')).map(klStem)});
+    });
   });
 }
 var KL_REMOTE='https://freaqzboh.github.io/einkaufsliste-scanner/kaufland-preise.json';
@@ -259,29 +307,46 @@ function klParse(t){var d=JSON.parse(t);if(!d||!Array.isArray(d.products))throw 
 function klFetch(url,force){
   return fetch(url+(force?(url.indexOf('?')<0?'?':'&')+'t='+Date.now():''),{cache:'no-cache'}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text();});
 }
+function klGen(d){return String(d.generatedAt||d.checkedAt||'');}
 function klLoad(force){
   KL.state='laden';
   // App (APK): zuerst die aktuelle Datei von GitHub Pages, dann mitgelieferte Kopie / Zwischenspeicher (der neuere Stand gewinnt).
   var first=NATIVE?KL_REMOTE:'kaufland-preise.json';
   return klFetch(first,force).then(function(t){
-    var d=klParse(t);klSet(d,false);store.set(KLKEY,t);render();return true;
+    var d=klParse(t);klSet(d,false);try{store.set(KLKEY,t);}catch(e){}render();return true;
   }).catch(function(){
     var cands=[];
     var pr=NATIVE?klFetch('kaufland-preise.json',false).then(function(t){try{cands.push({d:klParse(t),t:t,cache:false});}catch(e){}}).catch(function(){}):Promise.resolve();
     return pr.then(function(){
       try{var c=store.get(KLKEY);if(c)cands.push({d:klParse(c),t:c,cache:true});}catch(e){}
-      cands.sort(function(a,b){return String(b.d.checkedAt).localeCompare(String(a.d.checkedAt));});
+      cands.sort(function(a,b){return klGen(b.d).localeCompare(klGen(a.d));});
       if(cands.length){klSet(cands[0].d,true);render();return true;}
       KL.state='fehler';render();return false;
     });
   });
 }
-function klByEan(ean){
+function klBestEan(ean,reg){
   if(!ean||!KL.data)return null;var e=String(ean).replace(/\D/g,'');if(e.length===12)e='0'+e;
-  var l=(KL.byEan[e]||[]).filter(function(p){return klStatus(p)!=='old';});
-  l.sort(function(a,b){return (klStatus(a)==='now'?0:1)-(klStatus(b)==='now'?0:1)||a.price-b.price;});
-  return l[0]||null;
+  var l=reg?(KL.regByEan[e]||[]).slice():(KL.byEan[e]||[]).filter(function(p){return klStatus(p)!=='old';});
+  if(!l.length)return null;
+  if(reg)l.sort(function(a,b){return String(b.date).localeCompare(String(a.date))||a.price-b.price;});
+  else l.sort(function(a,b){return (klStatus(a)==='now'?0:1)-(klStatus(b)==='now'?0:1)||a.price-b.price;});
+  return l[0];
 }
+function klByEan(ean){return klBestEan(ean,false);}
+function klScore(it,e){
+  var sc=0;
+  for(var a=0;a<it.length;a++){
+    var best=0;
+    for(var b=0;b<e.t.length;b++){
+      if(e.t[b]===it[a]){best=2;break;}
+      if(it[a].length>=4&&e.t[b].length>it[a].length&&e.t[b].slice(-it[a].length)===it[a])best=Math.max(best,1);
+    }
+    if(!best)return null;sc+=best;
+  }
+  return sc-0.05*(e.t.length-it.length);
+}
+// beste Treffer über alle Märkte: unter den gleich guten Namenstreffern gewinnt der günstigste Preis
 function klMatch(name,max){
   if(!KL.data)return [];
   var key=lc(name)+'|'+(max||3);if(KL.memo[key])return KL.memo[key];
@@ -289,28 +354,51 @@ function klMatch(name,max){
   if(it.length){
     KL.list.forEach(function(e){
       if(klStatus(e.p)==='old')return;
-      var sc=0;
-      for(var a=0;a<it.length;a++){
-        var best=0;
-        for(var b=0;b<e.t.length;b++){
-          if(e.t[b]===it[a]){best=2;break;}
-          if(it[a].length>=4&&e.t[b].length>it[a].length&&e.t[b].slice(-it[a].length)===it[a])best=Math.max(best,1);
-        }
-        if(!best)return;sc+=best;
-      }
-      sc-=0.05*(e.t.length-it.length);if(klStatus(e.p)==='now')sc+=0.3;
+      var sc=klScore(it,e);if(sc===null)return;
+      if(klStatus(e.p)==='now')sc+=0.3;
       res.push({p:e.p,sc:sc});
     });
     res.sort(function(a,b){return b.sc-a.sc||a.p.price-b.p.price;});
+    if(res.length){
+      var top=res[0].sc,good=[],rest=[];
+      res.slice(0,60).forEach(function(r){(r.sc>=top-0.35?good:rest).push(r);});
+      // je Markt höchstens zwei der besten, damit die Auswahl nicht von einem Markt dominiert wird
+      var per={};good=good.filter(function(r){per[r.p.s]=(per[r.p.s]||0)+1;return per[r.p.s]<=2;});
+      good.sort(function(a,b){return a.p.price-b.p.price;});
+      res=good.concat(rest);
+    }
   }
   res=res.slice(0,max||3).map(function(r){return r.p;});
   KL.memo[key]=res;return res;
 }
+function klMatchReg(name){
+  if(!KL.data||!KL.regList.length)return [];
+  var key='reg|'+lc(name);if(KL.memo[key])return KL.memo[key];
+  var it=klTokens(name).map(klStem),best={};
+  if(it.length){
+    KL.regList.forEach(function(e){
+      var sc=klScore(it,e);if(sc===null)return;
+      var c=best[e.p.s];if(!c||sc>c.sc||(sc===c.sc&&e.p.price<c.p.price))best[e.p.s]={p:e.p,sc:sc};
+    });
+  }
+  var out=Object.keys(best).map(function(s){return best[s];}).sort(function(a,b){return a.p.price-b.p.price;}).map(function(r){return r.p;});
+  KL.memo[key]=out;return out;
+}
 function klCands(name,ean,max){
-  var out=[],seen={},e=klByEan(ean);
-  if(e){out.push({p:e,how:'ean'});seen[e.id]=1;}
-  klMatch(name,max||3).forEach(function(p){if(!seen[p.id]){out.push({p:p,how:'name'});seen[p.id]=1;}});
-  return out.slice(0,max||3);
+  max=max||3;
+  var out=[],seen={},hasOffer={},e=klByEan(ean);
+  if(e){out.push({p:e,how:'ean'});seen[e.id]=1;hasOffer[e.s]=1;}
+  klMatch(name,max).forEach(function(p){if(!seen[p.id]){out.push({p:p,how:'name'});seen[p.id]=1;hasOffer[p.s]=1;}});
+  out=out.slice(0,max);
+  if(out.length<max){
+    // kein Angebot gefunden: Normalpreise (Barcode-Treffer zuerst, dann ALDI-Sortiment per Name) – nur für Märkte ohne Angebotstreffer
+    var regs=[];
+    if(ean){var en=String(ean).replace(/\D/g,'');if(en.length===12)en='0'+en;var bys={};(KL.regByEan[en]||[]).forEach(function(r){var c=bys[r.s];if(!c||String(r.date)>String(c.date))bys[r.s]=r;});Object.keys(bys).forEach(function(s){regs.push({p:bys[s],how:'ean'});});}
+    klMatchReg(name).forEach(function(p){if(!regs.some(function(x){return x.p.s===p.s;}))regs.push({p:p,how:'name'});});
+    regs=regs.filter(function(x){return !hasOffer[x.p.s];}).sort(function(a,b){return a.p.price-b.p.price;});
+    regs.forEach(function(x){if(out.length<max)out.push(x);});
+  }
+  return out;
 }
 function klSize(t){
   var m=/(\d+(?:[.,]\d+)?)\s*-?\s*(kg|g|ml|l)(?![a-z])/i.exec(String(t||'').replace(/(\d),(\d)/g,'$1.$2'));
@@ -320,21 +408,29 @@ function klSize(t){
 }
 function klSizeWarn(name,p){
   var a=klSize(name),b=klSize(p.unit);
-  if(a&&b&&a.u===b.u&&Math.abs(a.v-b.v)>0.01)return '<br><span class="tag wa">⚠ Größe weicht ab: dein Artikel '+esc(a.t)+', Kaufland '+esc(b.t)+'</span>';
+  if(a&&b&&a.u===b.u&&Math.abs(a.v-b.v)>0.01)return '<br><span class="tag wa">⚠ Größe weicht ab: dein Artikel '+esc(a.t)+', '+esc(stName(p.s))+' '+esc(b.t)+'</span>';
   return '';
 }
+function fmtBase(b){return esc(String(b||'').replace(/(\d)\.(\d)/g,'$1,$2'));}
 function klDesc(p,name){
-  return esc(p.name)+' · <b>'+eur(p.price)+'</b>'+(p.oldPrice?' (statt '+eur(p.oldPrice)+')':p.oldPriceText?' ('+esc(p.oldPriceText)+')':'')+
-    '<br><span style="color:var(--mu)">'+esc(p.unit||'')+(p.basePrice?' · '+esc(p.basePrice.replace(/(\d)\.(\d)/g,'$1,$2'))+' €':'')+' · '+klWhen(p)+(p.cardPrice?' · mit Kaufland Card '+eur(p.cardPrice):'')+'</span>'+(name?klSizeWarn(name,p):'');
+  var dn=p.brand&&klNorm(p.name).indexOf(klNorm(p.brand))<0?p.brand+' '+p.name:p.name;
+  if(p.reg){
+    var old=ageDays(p.date)>365;
+    return esc(dn)+' · <b>'+eur(p.price)+'</b><br><span style="color:var(--mu)">'+esc(p.unit||'')+(p.unit?' · ':'')+regLabel(p)+(old?' · ⚠ älter als ein Jahr':'')+'</span>'+(name?klSizeWarn(name,p):'');
+  }
+  return esc(dn)+' · <b>'+eur(p.price)+'</b>'+(p.oldPrice?' (statt '+eur(p.oldPrice)+')':p.oldPriceText?' ('+esc(p.oldPriceText)+')':p.disc?' (−'+p.disc+' %)':'')+
+    '<br><span style="color:var(--mu)">'+esc(p.unit||'')+(p.basePrice?' · '+fmtBase(p.basePrice)+(/€/.test(p.basePrice)?'':' €'):'')+' · '+klWhen(p)+(p.cardPrice?' · mit Kaufland Card '+eur(p.cardPrice):'')+(p.appPrice?' · mit EDEKA-App '+eur(p.appPrice):'')+'</span>'+(name?klSizeWarn(name,p):'');
 }
 function klBoxHtml(cands,name){
-  if(!KL.data)return '<div class="msg">'+(KL.state==='laden'?'Kaufland-Preise werden geladen …':'Kaufland-Preise nicht verfügbar (offline?).')+'</div>'+klSearchLink(name);
+  if(!KL.data)return '<div class="msg">'+(KL.state==='laden'?'Preise werden geladen …':'Preise nicht verfügbar (offline?).')+'</div>'+klSearchLink(name);
   var h='';
-  if(!cands.length)h+='<div class="msg">Kein passendes Kaufland-Angebot im Snapshot (Stand '+klStand()+').</div>';
+  if(!cands.length)h+='<div class="msg">Kein passendes Angebot im Snapshot (Stand '+klStand()+').</div>';
+  var anyReg=false;
   cands.forEach(function(c){
-    h+='<div class="klc">🏷 <b>Kaufland</b>'+(c.how==='ean'?' · <span class="tag ok">Treffer per Barcode</span>':'')+'<br>'+klDesc(c.p,name)+'<br><button type="button" class="btn sm" data-kl="'+esc(c.p.id)+'">Kaufland-Preis übernehmen</button></div>';
+    var p=c.p;if(p.reg)anyReg=true;
+    h+='<div class="klc"><span class="sp" style="background:'+esc(stColor(p.s))+'"></span><b>'+esc(stName(p.s))+'</b>'+(p.reg?' · <span class="tag wa">Normalpreis, kein Angebot</span>':'')+(c.how==='ean'?' · <span class="tag ok">Treffer per Barcode</span>':'')+'<br>'+klDesc(p,name)+'<br><button type="button" class="btn sm" data-kl="'+esc(p.id)+'">'+esc(stName(p.s))+'-Preis übernehmen</button></div>';
   });
-  if(cands.length)h+='<div class="msg" style="margin-top:0">Stand '+klStand()+' · nur Angebotspreise (keine Regalpreise), Zuordnung kann ungenau sein – bitte prüfen. Preise können je Filiale abweichen.</div>';
+  if(cands.length)h+='<div class="msg" style="margin-top:0">Stand '+klStand()+' · '+(anyReg?'Normalpreise stammen aus Community-Daten bzw. der Händler-Website und können veraltet sein. ':'')+'Zuordnung kann ungenau sein – bitte prüfen. Preise können je Filiale abweichen.</div>';
   return h+klSearchLink(name);
 }
 function klSearchLink(name){return name&&String(name).trim()?'<div class="msg"><a href="'+esc(klSearchUrl(name.trim()))+'" target="_blank" rel="noopener">🔎 Bei Kaufland suchen (Online-Shop) ↗</a></div>':'';}
@@ -347,29 +443,209 @@ function klRowBlock(i){
   if(!KL.data)return '';
   var h='',today=todayISO(),m=null,c=klCands(i.name,i.ean,1)[0];
   if(c)m=c.p;
+  var ks=i.kl?stName(i.kl.s||'kaufland'):'';
   if(i.kl&&i.price===i.kl.price){
-    if(i.kl.validTo<today)h+='<div><span class="tag lo">⚠ Kaufland-Angebot abgelaufen ('+dShort(i.kl.validTo)+')</span> Preis prüfen</div>';
-    else h+='<div><span class="tag ok">🏷 Kaufland-Preis</span> '+(i.kl.validFrom>today?'Angebot ab '+dShort(i.kl.validFrom)+' bis ':'Angebot bis ')+dShort(i.kl.validTo)+' · Stand '+dDE(i.kl.checked)+'</div>';
+    if(i.kl.reg)h+='<div><span class="tag ok">🏷 '+esc(ks)+' · Normalpreis</span> Stand '+dDE(i.kl.checked)+'</div>';
+    else if(i.kl.validTo<today)h+='<div><span class="tag lo">⚠ '+esc(ks)+'-Angebot abgelaufen ('+dShort(i.kl.validTo)+')</span> Preis prüfen</div>';
+    else h+='<div><span class="tag ok">🏷 '+esc(ks)+'-Preis</span> '+(i.kl.validFrom>today?'Angebot ab '+dShort(i.kl.validFrom)+' bis ':'Angebot bis ')+dShort(i.kl.validTo)+' · Stand '+dDE(i.kl.checked)+'</div>';
   }
   if(m&&!(i.kl&&i.kl.id===m.id&&i.price===m.price)){
-    h+='<div>🏷 Kaufland'+(c.how==='ean'?' (Barcode)':'')+': '+klDesc(m,i.name)+(i.price===m.price?'':'<br><button class="btn sm" data-act="klApply" data-id="'+i.id+'" data-pid="'+esc(m.id)+'">Kaufland-Preis übernehmen</button>')+'</div>';
+    h+='<div>🏷 '+esc(stName(m.s))+(m.reg?' (Normalpreis)':'')+(c.how==='ean'?' (Barcode)':'')+': '+klDesc(m,i.name)+(i.price===m.price?'':'<br><button class="btn sm" data-act="klApply" data-id="'+i.id+'" data-pid="'+esc(m.id)+'">'+esc(stName(m.s))+'-Preis übernehmen</button>')+'</div>';
   }
   h+='<div><a href="'+esc(klSearchUrl(i.name))+'" target="_blank" rel="noopener">🔎 Bei Kaufland suchen ↗</a></div>';
-  return '<div class="klb'+((i.kl&&i.price===i.kl.price&&i.kl.validTo<today)?' old':'')+'">'+h+'</div>';
+  return '<div class="klb'+((i.kl&&!i.kl.reg&&i.price===i.kl.price&&i.kl.validTo<today)?' old':'')+'">'+h+'</div>';
 }
 function klInfoHtml(){
-  if(KL.state==='laden')return '<div class="kli">🏷 Kaufland-Preise werden geladen …</div>';
-  if(!KL.data)return '<div class="kli er">🏷 Kaufland-Preise nicht geladen (offline oder Datei fehlt). Menü ⚙️ → „Kaufland-Preise neu laden“.</div>';
-  var cur=KL.data.products.filter(function(p){return klStatus(p)!=='old';}).length;
-  var maxTo=KL.data.products.reduce(function(m,p){return p.validTo>m?p.validTo:m;},'');
-  var age=Math.round((today0()-new Date(KL.data.checkedDate+'T00:00:00'))/86400000);
-  if(!cur)return '<div class="kli er">🏷 Kaufland-Angebote sind abgelaufen (Stand '+klStand()+'). Es werden keine Kaufland-Preise vorgeschlagen, bis die Daten aktualisiert sind.</div>';
-  return '<div class="kli'+(age>8?' er':'')+'">🏷 Kaufland-Angebote: '+cur+' gültig/kommend · Stand '+klStand()+' · bis '+dShort(maxTo)+' · '+esc(KL.data.region||'')+(age>8?' · ⚠ Daten älter als 8 Tage':'')+'. Nur Angebotspreise, keine Regalpreise.'+(KL.state==='cache'?' (aus Zwischenspeicher)':'')+'</div>';
+  if(KL.state==='laden')return '<div class="kli">🏷 Preise werden geladen …</div>';
+  if(!KL.data)return '<div class="kli er">🏷 Preise nicht geladen (offline oder Datei fehlt). Menü ⚙️ → „Preise neu laden“.</div>';
+  var parts=[],stale=false,oldest='',cur=0;
+  KL.order.forEach(function(s){
+    var n=KL.offers.filter(function(p){return p.s===s&&klStatus(p)!=='old';}).length;
+    var sd=storeStand(s),st=KL.stores[s]||{};
+    if(n){cur+=n;parts.push(stName(s)+' '+n);}
+    if(n||st.offerCount){if(st.status==='stale'||ageDays(sd)>8){stale=true;}if(!oldest||sd<oldest)oldest=sd;}
+  });
+  if(!cur)return '<div class="kli er">🏷 Alle Angebote sind abgelaufen (Stand '+klStand()+'). Es werden keine Angebotspreise vorgeschlagen, bis die Daten aktualisiert sind.</div>';
+  return '<div class="kli'+(stale?' er':'')+'">🏷 Angebote: '+esc(parts.join(' · '))+' · Stand '+dDE(oldest)+(stale?' · ⚠ Daten älter als 8 Tage oder Aktualisierung fehlgeschlagen':'')+'. Nur Angebotspreise, keine Regalpreise. <a href="#" data-act="toPreise">Alle Preise ansehen</a>'+(KL.state==='cache'?' (aus Zwischenspeicher)':'')+'</div>';
 }
 function klApplyToItem(i,p){
   i.price=p.price;i.kl=klRef(p);rememberPrice(i.name,i.ean,i.price);save();render();
-  toast('Kaufland-Preis '+eur(p.price)+' übernommen');
+  toast(stName(p.s)+'-Preis '+eur(p.price)+' übernommen');
 }
+
+/* ======================= TAB „PREISE“: alle Angebote und Normalpreise ======================= */
+var PTKEY='einkaufsliste_preise_v1';
+var PT={mode:'offers',store:'all',week:'now',q:'',cat:'',sort:'disc',img:true,items:[],n:0,built:false,ver:-1,io:null,sorts:null};
+(function(){try{var o=JSON.parse(store.get(PTKEY)||'{}');if(o.mode==='regular')PT.mode='regular';if(o.store)PT.store=o.store;if(o.sort)PT.sort=o.sort;if(o.img===false)PT.img=false;}catch(e){}})();
+function ptSave(){try{store.set(PTKEY,JSON.stringify({mode:PT.mode,store:PT.store,sort:PT.sort,img:PT.img}));}catch(e){}}
+var PT_CHUNK=30;
+function ptNextMonday(){var t=today0(),dow=(t.getDay()+6)%7;var n=new Date(t.getFullYear(),t.getMonth(),t.getDate()+7-dow);return n.getFullYear()+'-'+pad2(n.getMonth()+1)+'-'+pad2(n.getDate());}
+function ptDisc(p){if(p.disc)return p.disc;if(p.oldPrice&&p.oldPrice>p.price)return Math.round((p.oldPrice-p.price)/p.oldPrice*100);return 0;}
+function ptSaving(p){return p.oldPrice&&p.oldPrice>p.price?Math.round((p.oldPrice-p.price)*100)/100:0;}
+function ptImg(p){
+  if(!p.img)return '';
+  if(p.s==='kaufland')return 'https://kaufland.media.schwarz/is/image/schwarz/'+p.img;
+  if(p.s==='edeka')return 'https://offer-images.api.edeka/'+p.img+'?imwidth=160';
+  if(p.s==='aldi')return 'https://s7g10.scene7.com/is/image/aldinord/'+p.img+'?wid=160&fmt=webp-alpha';
+  return '';
+}
+function ptHay(p){return p._h||(p._h=klNorm((p.brand||'')+' '+p.name+' '+(p.unit||'')+' '+(p.desc||'')));}
+function ptBase(){
+  // alle Treffer ohne Rubrikfilter (für die Zähler der Rubriken)
+  var src=PT.mode==='offers'?KL.offers:KL.regAll,nm=ptNextMonday(),toks=klNorm(PT.q).split(/[^a-z0-9]+/).filter(Boolean),out=[];
+  for(var i=0;i<src.length;i++){
+    var p=src[i];
+    if(PT.store!=='all'&&p.s!==PT.store)continue;
+    if(PT.mode==='offers'){var st=klStatus(p);if(st==='old')continue;var wk=p.validFrom>=nm?'next':'now';if(wk!==PT.week)continue;}
+    if(toks.length){var h=ptHay(p),ok=true;for(var k=0;k<toks.length;k++){if(h.indexOf(toks[k])<0){ok=false;break;}}if(!ok)continue;}
+    out.push(p);
+  }
+  return out;
+}
+function ptSort(arr){
+  var s=PT.sort,nm=function(a,b){return a.name.localeCompare(b.name,'de');};
+  var cmp={
+    disc:function(a,b){return ptDisc(b)-ptDisc(a)||a.price-b.price||nm(a,b);},
+    eur:function(a,b){return ptSaving(b)-ptSaving(a)||ptDisc(b)-ptDisc(a)||nm(a,b);},
+    up:function(a,b){return a.price-b.price||nm(a,b);},
+    down:function(a,b){return b.price-a.price||nm(a,b);},
+    valid:function(a,b){return String(a.validTo).localeCompare(String(b.validTo))||ptDisc(b)-ptDisc(a)||nm(a,b);},
+    name:nm,
+    date:function(a,b){return String(b.date).localeCompare(String(a.date))||nm(a,b);}
+  };
+  if(PT.mode==='regular'&&(s==='disc'||s==='eur'||s==='valid'))s='name';
+  if(PT.mode==='offers'&&s==='date')s='disc';
+  return arr.sort(cmp[s]||cmp.disc);
+}
+function ptStoreCount(s){
+  var src=PT.mode==='offers'?KL.offers:KL.regAll,nm=ptNextMonday(),n=0;
+  for(var i=0;i<src.length;i++){var p=src[i];if(s!=='all'&&p.s!==s)continue;if(PT.mode==='offers'){if(klStatus(p)==='old')continue;if((p.validFrom>=nm?'next':'now')!==PT.week)continue;}n++;}
+  return n;
+}
+function ptBuild(){
+  var h='';
+  h+='<div class="seg" id="ptMode"><button data-act="ptMode" data-v="offers"'+(PT.mode==='offers'?' class="on"':'')+'>🏷 Angebote</button><button data-act="ptMode" data-v="regular"'+(PT.mode==='regular'?' class="on"':'')+'>💶 Normalpreise</button></div>';
+  h+='<div class="chips" id="ptStores">'+['all'].concat(KL.order).map(function(s){
+    var nme=s==='all'?'Alle':stName(s);
+    return '<button data-act="ptStore" data-v="'+esc(s)+'"'+(PT.store===s?' class="on"':'')+'>'+(s==='all'?'':'<i class="sp" style="background:'+esc(stColor(s))+'"></i>')+esc(nme)+' <small id="ptc-'+esc(s)+'">'+ptStoreCount(s)+'</small></button>';
+  }).join('')+'</div>';
+  h+='<div class="ptbar"><input id="ptQ" type="search" placeholder="'+(PT.mode==='offers'?'Angebote suchen, z. B. Butter':'Normalpreise suchen, z. B. Nudeln')+'" value="'+esc(PT.q)+'" autocomplete="off" enterkeyhint="search"></div>';
+  h+='<div class="ptbar2">';
+  if(PT.mode==='offers')h+='<div class="seg sm" id="ptWeek"><button data-act="ptWeek" data-v="now"'+(PT.week==='now'?' class="on"':'')+'>Diese Woche</button><button data-act="ptWeek" data-v="next"'+(PT.week==='next'?' class="on"':'')+'>Nächste Woche</button></div>';
+  var so=PT.mode==='offers'?[['disc','Ersparnis %'],['eur','Ersparnis €'],['up','Preis ↑'],['down','Preis ↓'],['valid','Endet zuerst'],['name','Name A–Z']]:[['name','Name A–Z'],['up','Preis ↑'],['down','Preis ↓'],['date','Neuester Stand']];
+  var cs=PT.sort;if(PT.mode==='regular'&&(cs==='disc'||cs==='eur'||cs==='valid'))cs='name';if(PT.mode==='offers'&&cs==='date')cs='disc';
+  h+='<select id="ptSort" aria-label="Sortierung">'+so.map(function(x){return '<option value="'+x[0]+'"'+(x[0]===cs?' selected':'')+'>'+x[1]+'</option>';}).join('')+'</select>';
+  h+='<button class="btn sec sm" data-act="ptImg" id="ptImgB" aria-label="Bilder">'+(PT.img?'🖼 an':'🖼 aus')+'</button></div>';
+  h+='<div class="chips" id="ptCats"></div>';
+  h+='<div id="ptInfoBox"></div>';
+  h+='<div id="ptCards"></div><button class="btn sec ptmore hide" id="ptMore" data-act="ptMore"></button>';
+  $('tab-preise').innerHTML=h;
+  PT.built=true;PT.ver=KL.ver;
+}
+function ptInfoHtml(){
+  var h='<details class="ptinfo"><summary>ℹ️ Datenquellen &amp; Stand</summary>';
+  KL.order.forEach(function(s){
+    var st=KL.stores[s]||{},n=KL.offers.filter(function(p){return p.s===s;}).length,r=(KL.data.regularInfo||{})[s]||{};
+    h+='<div class="pti"><span class="sp" style="background:'+esc(stColor(s))+'"></span><b>'+esc(stName(s))+'</b><br>';
+    if(st.status==='no-offers'||(!n&&st.note))h+=esc(st.note||'Keine Angebotsdaten.');
+    else{
+      h+=n+' Angebote · Stand '+dDE(storeStand(s))+(st.validFrom?' · gültig '+dShort(st.validFrom)+'–'+dShort(st.validTo)+(st.validTo?st.validTo.slice(0,4):''):'');
+      if(st.status==='stale')h+='<br><span class="tag lo">⚠ letzte Aktualisierung fehlgeschlagen – alter Stand</span>';
+      if(st.markets&&st.markets.length)h+='<br>Märkte: '+st.markets.map(function(m){return esc((m.name||m.id)+' ('+m.id+')');}).join(', ');
+      if(st.region)h+='<br>Filiale: '+esc(st.region)+(st.wishMarket?'. Gewünscht: '+esc(st.wishMarket.name)+' – nicht einzeln abrufbar, Preise können abweichen.':'');
+      if(s==='aldi')h+='<br>ALDI-Preise sind deutschlandweit einheitlich.';
+      if(st.note)h+='<br>'+esc(st.note);
+    }
+    var o=r.official,c=r.community;
+    if(o)h+='<br>Normalpreise (Händler-Website): '+o.count+' · Stand '+dDE(String(o.checkedAt).slice(0,10))+(o.stale?' ⚠ alt':'');
+    if(c)h+='<br>Normalpreise (Community, Open Prices): '+c.count+' · Preise vom '+dDE(c.oldest)+' bis '+dDE(c.newest)+' aus '+c.marketsInData+' Märkten deutschlandweit'+(c.stale?' ⚠ alt':'');
+    h+='</div>';
+  });
+  h+='<div class="pti">Normalpreise der Community stammen aus <a href="https://prices.openfoodfacts.org" target="_blank" rel="noopener">Open Prices (Open Food Facts)</a>, Lizenz ODbL – Kassenzettel und Preisschilder aus Märkten in ganz Deutschland, <b>nicht</b> aus einer bestimmten Filiale und teils Monate bis Jahre alt. Es sind keine offiziellen Händlerpreise.</div></details>';
+  return h;
+}
+function ptCard(p){
+  var c=stColor(p.s),reg=!!p.reg,url=PT.img?ptImg(p):'';
+  var dn=p.brand&&klNorm(p.name).indexOf(klNorm(p.brand))<0?p.brand+' '+p.name:p.name;
+  var h='<div class="pc" data-pid="'+esc(p.id)+'"><div class="pimg">'+(url?'<img class="pi" loading="lazy" decoding="async" alt="" src="'+esc(url)+'">':'<span>'+(reg?'💶':'🏷')+'</span>')+'</div><div class="pb">';
+  h+='<div class="pst"><span class="sp" style="background:'+esc(c)+'"></span>'+esc(stName(p.s))+(reg?' · <b>Normalpreis</b>':'')+'</div>';
+  h+='<div class="pn">'+esc(dn)+'</div>';
+  if(p.unit||p.desc)h+='<div class="pu">'+esc(p.unit||'')+(p.desc&&!reg&&p.s==='kaufland'?(p.unit?' · ':'')+esc(p.desc.length>70?p.desc.slice(0,68)+'…':p.desc):'')+'</div>';
+  h+='<div class="pp"><b>'+eur(p.price)+'</b>';
+  if(!reg){
+    if(p.oldPrice)h+=' <s>'+eur(p.oldPrice)+'</s>';
+    else if(p.oldPriceText)h+=' <s>'+esc(p.oldPriceText)+'</s>';
+    var d=ptDisc(p);if(d)h+=' <span class="tag ok">−'+d+' %</span>';
+    var sv=ptSaving(p);if(sv)h+=' <span class="pv">spare '+eur(sv)+'</span>';
+  }
+  h+='</div>';
+  var sub=[];
+  if(p.basePrice)sub.push(fmtBase(p.basePrice)+(/€/.test(p.basePrice)?'':' €'));
+  if(!reg&&p.cardPrice)sub.push('mit Kaufland Card <b>'+eur(p.cardPrice)+'</b>');
+  if(!reg&&p.appPrice)sub.push('mit EDEKA-App <b>'+eur(p.appPrice)+'</b>');
+  if(!reg&&p.deposit)sub.push('+ '+eur(p.deposit)+' Pfand');
+  if(sub.length)h+='<div class="pu">'+sub.join(' · ')+'</div>';
+  if(reg){
+    var age=ageDays(p.date);
+    h+='<div class="pu">'+esc(regLabel(p))+(age>365?' <span class="tag lo">älter als ein Jahr</span>':age>180?' <span class="tag wa">älter als 6 Monate</span>':'')+(p.city&&p.src!=='official'?' · '+esc(p.city):'')+(p.n>1?' · '+p.n+' Meldungen ('+eur(p.min)+'–'+eur(p.max)+')':'')+'</div>';
+    if(p.ean){var o=klBestEan(p.ean,false);if(o)h+='<div class="pu"><span class="tag ok">Jetzt im Angebot: '+eur(o.price)+' bei '+esc(stName(o.s))+'</span></div>';}
+  }else{
+    var st=klStatus(p);
+    h+='<div class="pu">'+(st==='soon'?'ab '+dShort(p.validFrom)+' bis '+dShort(p.validTo):'gültig bis '+dShort(p.validTo))+'</div>';
+  }
+  h+='<div class="pa"><button class="btn sm" data-act="ptAdd" data-pid="'+esc(p.id)+'">＋ Auf die Liste</button></div></div></div>';
+  return h;
+}
+function ptMore(){
+  var box=$('ptCards');if(!box)return;
+  var from=PT.n,to=Math.min(PT.items.length,from+PT_CHUNK),h='';
+  for(var i=from;i<to;i++)h+=ptCard(PT.items[i]);
+  box.insertAdjacentHTML('beforeend',h);PT.n=to;
+  var b=$('ptMore');
+  if(b){var rest=PT.items.length-to;b.classList.toggle('hide',rest<=0);b.textContent='Mehr anzeigen ('+rest+' weitere)';
+    if(PT.io&&rest>0){PT.io.unobserve(b);PT.io.observe(b);}}
+}
+function ptList(){
+  var base=ptBase(),counts={},tot=base.length;
+  base.forEach(function(p){counts[p.cat||'Sonstiges']=(counts[p.cat||'Sonstiges']||0)+1;});
+  var groups=(KL.data.groups||[]).slice();Object.keys(counts).forEach(function(g){if(groups.indexOf(g)<0)groups.push(g);});
+  if(PT.cat&&!counts[PT.cat])PT.cat='';
+  var items=PT.cat?base.filter(function(p){return (p.cat||'Sonstiges')===PT.cat;}):base;
+  PT.items=ptSort(items.slice());PT.n=0;
+  var cats='<button data-act="ptCat" data-v=""'+(PT.cat?'':' class="on"')+'>Alle <small>'+tot+'</small></button>'+groups.filter(function(g){return counts[g];}).map(function(g){return '<button data-act="ptCat" data-v="'+esc(g)+'"'+(g===PT.cat?' class="on"':'')+'>'+esc(g)+' <small>'+counts[g]+'</small></button>';}).join('');
+  $('ptCats').innerHTML=cats;
+  var box=$('ptCards');box.innerHTML='';
+  var info='';
+  if(!PT.items.length){
+    var why;
+    if(PT.mode==='offers'&&!PT.q&&!PT.cat)why='Keine Angebote für '+(PT.week==='now'?'diese':'nächste')+' Woche'+(PT.store==='all'?'':' bei '+stName(PT.store))+' im Snapshot. '+(PT.week==='now'?'Schau unter „Nächste Woche“ nach oder aktualisiere im Menü ⚙️ → „Preise neu laden“.':'Die nächste Woche wird erst veröffentlicht, wenn der Händler sie freigibt.');
+    else if(PT.mode==='regular'&&!PT.q&&!PT.cat)why='Keine Normalpreise'+(PT.store==='all'?'':' für '+stName(PT.store))+' im Snapshot.';
+    else why='Nichts gefunden. Anderen Suchbegriff oder „Alle“ Rubriken probieren.';
+    info='<div class="empty">'+esc(why)+'</div>';
+  }else{
+    info='<div class="kli">'+PT.items.length+' '+(PT.mode==='offers'?'Angebote':'Normalpreise')+(PT.store!=='all'?' · '+esc(stName(PT.store)):'')+(PT.mode==='regular'?' · Community-/Händlerdaten mit Datum, keine Angebote':'')+'</div>';
+  }
+  $('ptInfoBox').innerHTML=info+(KL.data?ptInfoHtml():'');
+  KL.order.concat(['all']).forEach(function(s){var e=$('ptc-'+s);if(e)e.textContent=ptStoreCount(s);});
+  ptMore();
+}
+function renderPreise(){
+  var root=$('tab-preise');
+  if(!KL.data){
+    PT.built=false;
+    root.innerHTML='<div class="empty"><big>🏷</big>'+(KL.state==='laden'?'Preise werden geladen …':'Preise nicht geladen (offline oder Datei fehlt).<br>Menü ⚙️ → „Preise neu laden“.')+'</div>';
+    return;
+  }
+  if(!PT.built||PT.ver!==KL.ver||!$('ptCards')){ptBuild();if(!PT.io&&'IntersectionObserver' in window){PT.io=new IntersectionObserver(function(es){if(es[0]&&es[0].isIntersecting)ptMore();},{rootMargin:'900px 0px'});}ptList();return;}
+}
+function ptAdd(id){
+  var p=KL.byId[id];if(!p)return;
+  var nm=p.brand&&klNorm(p.name).indexOf(klNorm(p.brand))<0?p.brand+' '+p.name:p.name;
+  addListItem({name:nm,qty:1,unit:'Stk',price:p.price,cat:GROUP2CAT[p.cat]||'',shop:stName(p.s),ean:p.ean||'',kl:klRef(p)});
+  render();
+  toast('„'+nm+'“ auf der Liste · '+eur(p.price)+' ('+stName(p.s)+(p.reg?', Normalpreis':'')+')','Zur Liste',function(){showTab('liste');},4500);
+}
+document.addEventListener('error',function(e){var t=e.target;if(t&&t.tagName==='IMG'&&t.classList.contains('pi')){t.style.visibility='hidden';}},true);
 
 /* ======================= EINKAUFSLISTE ======================= */
 var shopFilter='';
@@ -823,7 +1099,7 @@ function menuSheet(){
     '<button class="btn sec" data-m="json">💾 Backup exportieren (JSON)</button>'+
     '<button class="btn sec" data-m="imp">📥 Backup importieren (JSON)</button>'+
     '<button class="btn sec" data-m="csv">📄 Einkaufsliste als CSV exportieren</button>'+
-    '<button class="btn sec" data-m="kl">🏷 Kaufland-Preise neu laden</button>'+
+    '<button class="btn sec" data-m="kl">🏷 Preise neu laden</button>'+
     '<button class="btn gh" data-m="uncheck">↩︎ Alle Artikel wieder auf „offen“</button>'+
     '<button class="btn dg" data-m="wipe">🗑 Alle Daten löschen</button></div>'+
     '<div class="info" style="margin-top:6px">Daten werden nur auf diesem Gerät im Browser gespeichert. Mach regelmäßig ein Backup. Kamera: nur mit HTTPS/localhost. Der Rest funktioniert offline. Kaufland-Preise: Wochen-Snapshot der öffentlichen Kaufland-Angebote, nur Angebotspreise.</div>');
@@ -832,7 +1108,7 @@ function menuSheet(){
     if(m==='json'){exportJSON();}
     else if(m==='csv'){exportCSV();}
     else if(m==='imp'){$('impFile').click();}
-    else if(m==='kl'){toast('Kaufland-Preise werden geladen …');klLoad(true).then(function(ok){toast(ok?'Kaufland-Preise: Stand '+klStand():'Kaufland-Preise konnten nicht geladen werden');});}
+    else if(m==='kl'){toast('Preise werden geladen …');klLoad(true).then(function(ok){toast(ok?'Preise: Stand '+klStand():'Preise konnten nicht geladen werden');});}
     else if(m==='uncheck'){S.items.forEach(function(i){i.done=false;});save();render();closeSheet(sh);}
     else if(m==='wipe'){if(confirm('Wirklich ALLE Daten (Liste, Vorrat, gemerkte Preise) löschen?')){S.items=[];S.pantry=[];S.products={};S.namePrice={};save();render();closeSheet(sh);toast('Alle Daten gelöscht');}}
   });
@@ -840,9 +1116,17 @@ function menuSheet(){
 
 /* ======================= Events ======================= */
 document.addEventListener('click',function(e){
+  var tp=e.target.closest('[data-act="toPreise"]');if(tp){e.preventDefault();showTab('preise');return;}
   if(e.target.closest('a'))return;
   var t=e.target.closest('[data-act]');if(!t)return;
   var a=t.getAttribute('data-act'),id=t.getAttribute('data-id'),v=t.getAttribute('data-v');
+  if(a==='ptMode'){PT.mode=v;PT.cat='';if(v==='regular'&&(PT.sort==='disc'||PT.sort==='eur'||PT.sort==='valid'))PT.sort='name';if(v==='offers'&&(PT.sort==='date'||PT.sort==='name'&&false))PT.sort='disc';ptSave();PT.built=false;renderPreise();return;}
+  if(a==='ptStore'){PT.store=v;PT.cat='';ptSave();PT.built=false;renderPreise();return;}
+  if(a==='ptWeek'){PT.week=v;PT.cat='';PT.built=false;renderPreise();return;}
+  if(a==='ptCat'){PT.cat=v;ptList();return;}
+  if(a==='ptImg'){PT.img=!PT.img;ptSave();PT.built=false;renderPreise();return;}
+  if(a==='ptMore'){ptMore();return;}
+  if(a==='ptAdd'){ptAdd(t.getAttribute('data-pid'));return;}
   if(a==='klApply'){var ki=findItem(id),kp=KL.byId[t.getAttribute('data-pid')];if(ki&&kp)klApplyToItem(ki,kp);return;}
   if(a==='tick')tickItem(id);
   else if(a==='editItem')itemSheet(findItem(id));
@@ -873,7 +1157,11 @@ document.addEventListener('submit',function(e){
     $('eanIn').value='';stopScan();productSheet(c);
   }
 });
-document.addEventListener('input',function(e){if(e.target.id==='vSearch'){vorratQ=e.target.value;renderVorrat();}});
+document.addEventListener('input',function(e){
+  if(e.target.id==='vSearch'){vorratQ=e.target.value;renderVorrat();}
+  else if(e.target.id==='ptQ'){var el=e.target;clearTimeout(PT.qt);PT.qt=setTimeout(function(){PT.q=el.value;ptList();},180);}
+});
+document.addEventListener('change',function(e){if(e.target.id==='ptSort'){PT.sort=e.target.value;ptSave();ptList();}});
 document.querySelector('nav').addEventListener('click',function(e){var b=e.target.closest('button[data-tab]');if(b)showTab(b.getAttribute('data-tab'));});
 $('fab').onclick=function(){if(cur==='vorrat')pantrySheet({name:'',qty:1,unit:'Stk',price:0,min:0,mhd:'',loc:'Vorratsschrank'},true);else itemSheet(null);};
 $('menuBtn').onclick=menuSheet;
@@ -891,7 +1179,7 @@ if(NATIVE&&window.Capacitor.Plugins&&window.Capacitor.Plugins.App){
 if(!NATIVE&&'serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
   window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){});});
 }
-window.__app={S:S,render:render,KL:KL,klLoad:klLoad};
+window.__app={S:S,render:render,KL:KL,PT:PT,klLoad:klLoad,klSet:klSet,showTab:showTab};
 })();
 </script>
 </body>

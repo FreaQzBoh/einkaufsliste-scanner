@@ -1,5 +1,5 @@
 /* Service Worker: App offline nutzbar, aber Updates und Kaufland-Preise nie einfrieren. */
-var VERSION='v1';
+var VERSION='v2';
 var CACHE='einkaufsliste-'+VERSION;
 var STATIC=['zxing-library.min.js','icon-192.png','icon-512.png','icon-maskable-192.png','icon-maskable-512.png','apple-touch-icon.png'];
 var SHELL=['./','index.html','manifest.webmanifest'];
