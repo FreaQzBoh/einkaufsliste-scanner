@@ -6,6 +6,10 @@
 <meta name="theme-color" content="#16a34a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Einkaufsliste">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>Einkaufsliste · Scanner · Vorrat</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%9B%92%3C/text%3E%3C/svg%3E">
 <style>
@@ -249,14 +253,27 @@ function klSet(d,fromCache){
     if(p.ean){(KL.byEan[p.ean]=KL.byEan[p.ean]||[]).push(p);}
   });
 }
+var KL_REMOTE='https://freaqzboh.github.io/einkaufsliste-scanner/kaufland-preise.json';
+var NATIVE=!!(window.Capacitor&&window.Capacitor.isNativePlatform&&window.Capacitor.isNativePlatform());
+function klParse(t){var d=JSON.parse(t);if(!d||!Array.isArray(d.products))throw new Error('Format');return d;}
+function klFetch(url,force){
+  return fetch(url+(force?(url.indexOf('?')<0?'?':'&')+'t='+Date.now():''),{cache:'no-cache'}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text();});
+}
 function klLoad(force){
   KL.state='laden';
-  return fetch('kaufland-preise.json'+(force?'?t='+Date.now():''),{cache:'no-cache'}).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text();}).then(function(t){
-    var d=JSON.parse(t);if(!d||!Array.isArray(d.products))throw new Error('Format');
-    klSet(d,false);store.set(KLKEY,t);render();return true;
+  // App (APK): zuerst die aktuelle Datei von GitHub Pages, dann mitgelieferte Kopie / Zwischenspeicher (der neuere Stand gewinnt).
+  var first=NATIVE?KL_REMOTE:'kaufland-preise.json';
+  return klFetch(first,force).then(function(t){
+    var d=klParse(t);klSet(d,false);store.set(KLKEY,t);render();return true;
   }).catch(function(){
-    try{var c=JSON.parse(store.get(KLKEY)||'null');if(c&&Array.isArray(c.products)){klSet(c,true);render();return true;}}catch(e){}
-    KL.state='fehler';render();return false;
+    var cands=[];
+    var pr=NATIVE?klFetch('kaufland-preise.json',false).then(function(t){try{cands.push({d:klParse(t),t:t,cache:false});}catch(e){}}).catch(function(){}):Promise.resolve();
+    return pr.then(function(){
+      try{var c=store.get(KLKEY);if(c)cands.push({d:klParse(c),t:c,cache:true});}catch(e){}
+      cands.sort(function(a,b){return String(b.d.checkedAt).localeCompare(String(a.d.checkedAt));});
+      if(cands.length){klSet(cands[0].d,true);render();return true;}
+      KL.state='fehler';render();return false;
+    });
   });
 }
 function klByEan(ean){
@@ -564,7 +581,7 @@ function lowToList(p){
 
 /* ======================= SCANNER ======================= */
 var scan={active:false,stream:null,timer:0,reader:null,mode:'',busy:false};
-var ZX_URLS=['https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js','https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js'];
+var ZX_URLS=['zxing-library.min.js','https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js','https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js'];
 function renderScanner(){
   var h='<div class="seg"><button data-act="target" data-v="liste"'+(S.scanTarget==='liste'?' class="on"':'')+'>🛒 Zur Einkaufsliste</button><button data-act="target" data-v="vorrat"'+(S.scanTarget==='vorrat'?' class="on"':'')+'>🥫 In den Vorrat</button></div>';
   h+='<div class="cam'+(scan.active?' live':'')+'" id="cam"><video id="vid" playsinline muted autoplay></video><div class="aim"></div><div class="ph"><big>📷</big><div>Kamera ist aus</div></div></div>';
@@ -763,6 +780,13 @@ function productSheet(ean,onClose){
 
 /* ======================= EXPORT / IMPORT ======================= */
 function download(name,text,type){
+  var P=window.Capacitor&&window.Capacitor.Plugins;
+  if(NATIVE&&P&&P.Filesystem&&P.Share){ // Android-App: Datei in den Cache schreiben und über das Teilen-Menü anbieten
+    P.Filesystem.writeFile({path:name,data:text,directory:'CACHE',encoding:'utf8'}).then(function(r){
+      return P.Share.share({title:name,url:r.uri,dialogTitle:'„'+name+'“ speichern oder teilen'});
+    }).catch(function(e){if(!e||!/cancel/i.test(String(e.message||e)))toast('Export fehlgeschlagen: '+((e&&e.message)||e));});
+    return;
+  }
   var b=new Blob([text],{type:type}),a=document.createElement('a');
   a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();
   setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},1000);
@@ -859,6 +883,14 @@ document.addEventListener('visibilitychange',function(){if(document.hidden)stopS
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&sheetStack.length)closeSheet();});
 
 load();render();klLoad(false);
+if(NATIVE&&window.Capacitor.Plugins&&window.Capacitor.Plugins.App){
+  window.Capacitor.Plugins.App.addListener('backButton',function(){
+    if(sheetStack.length)closeSheet();else if(cur!=='liste')showTab('liste');else window.Capacitor.Plugins.App.exitApp();
+  });
+}
+if(!NATIVE&&'serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
+  window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){});});
+}
 window.__app={S:S,render:render,KL:KL,klLoad:klLoad};
 })();
 </script>
