@@ -258,10 +258,10 @@ function render(){
 }
 function setBadge(id,n){var e=$(id);e.textContent=n;e.classList.toggle('hide',!n);}
 
-/* ======================= PREISE (Snapshot kaufland-preise.json: Kaufland, EDEKA, ALDI Nord) ======================= */
+/* ======================= PREISE (Snapshot kaufland-preise.json: Kaufland, EDEKA, ALDI SÜD, Netto) ======================= */
 var KLKEY='einkaufsliste_kaufland_v1';
 var KL={data:null,list:[],byEan:{},byId:{},memo:{},state:'laden',ver:0,stores:{},order:[],offers:[],regAll:[],regList:[],regByEan:{}};
-var STORE_DEF={kaufland:{name:'Kaufland',color:'#e10915'},edeka:{name:'EDEKA',color:'#0a5ba8'},aldi:{name:'ALDI Nord',color:'#00a0e1'}};
+var STORE_DEF={kaufland:{name:'Kaufland',color:'#e10915'},edeka:{name:'EDEKA',color:'#0a5ba8'},aldisued:{name:'ALDI SÜD',color:'#00a0e1'},netto:{name:'Netto',color:'#e6b800'}};
 var GROUP2CAT={'Obst & Gemüse':'Obst & Gemüse','Fleisch, Fisch & Wurst':'Fleisch & Fisch','Milch, Käse & Eier':'Milch & Käse','Brot & Backwaren':'Brot & Backwaren','Getränke':'Getränke','Süßes & Snacks':'Süßes & Snacks','Tiefkühl & Fertiggerichte':'Tiefkühl','Vorrat & Konserven':'Konserven & Trockenware','Drogerie & Haushalt':'Drogerie','Tierbedarf':'Sonstiges','Sonstiges':'Sonstiges'};
 var KL_STOP={und:1,oder:1,mit:1,von:1,fuer:1,der:1,die:1,das:1,ein:1,eine:1,den:1,dem:1,stk:1,stueck:1,packung:1,pack:1,pkg:1,flasche:1,dose:1,glas:1,gramm:1,liter:1,versch:1,sorten:1};
 function stName(s){return (KL.stores[s]&&KL.stores[s].name)||(STORE_DEF[s]&&STORE_DEF[s].name)||String(s||'Kaufland');}
@@ -277,14 +277,15 @@ function klWhen(p){return klStatus(p)==='soon'?'Angebot ab '+dShort(p.validFrom)
 function klStand(){return KL.data?dDE(KL.data.checkedDate):'';}
 function storeStand(s){var st=KL.stores[s];var d=(st&&st.checkedAt)?String(st.checkedAt).slice(0,10):(KL.data?KL.data.checkedDate:'');return d;}
 function ageDays(iso){return iso?Math.round((today0()-new Date(iso+'T00:00:00'))/86400000):0;}
-function regSrcLabel(p){return p.src==='official'?({aldi:'aldi-nord.de'}[p.s]||'Website des Händlers'):'Community';}
+function regSrcLabel(p){return p.src==='official'?'Website des Händlers':'Community';}
 function regLabel(p){return 'Normalpreis ('+regSrcLabel(p)+', Stand '+dDE(p.date)+')';}
 function klRef(p){var r={id:p.id,name:p.name,price:p.price,validFrom:p.validFrom||'',validTo:p.validTo||'',checked:p.reg?(p.date||''):storeStand(p.s||'kaufland'),s:p.s||'kaufland'};if(p.reg)r.reg=1;return r;}
 function klSearchUrl(n){return 'https://www.kaufland.de/s/?search_value='+encodeURIComponent(n||'');}
 function klSet(d,fromCache){
+  if(d.others)delete d.others.aldi;if(d.regular)delete d.regular.aldi;if(d.stores)delete d.stores.aldi; // entfernter Laden (alte Zwischenspeicher)
   KL.data=d;KL.ver++;KL.list=[];KL.byEan={};KL.byId={};KL.memo={};KL.offers=[];KL.regAll=[];KL.regList=[];KL.regByEan={};KL.state=fromCache?'cache':'ok';
   KL.stores=d.stores||{kaufland:{name:'Kaufland',checkedAt:d.checkedAt,status:'ok',offerCount:d.products.length}};
-  var ord=['kaufland','edeka','aldi'];Object.keys(KL.stores).forEach(function(k){if(ord.indexOf(k)<0)ord.push(k);});KL.order=ord;
+  var ord=['kaufland','edeka','aldisued','netto'];Object.keys(KL.stores).forEach(function(k){if(ord.indexOf(k)<0)ord.push(k);});KL.order=ord;
   function addOffer(p,s){
     p.s=s;var e={p:p,t:klTokens(p.name).map(klStem)};KL.list.push(e);KL.byId[p.id]=p;KL.offers.push(p);
     if(p.ean){(KL.byEan[p.ean]=KL.byEan[p.ean]||[]).push(p);}
@@ -391,7 +392,7 @@ function klCands(name,ean,max){
   klMatch(name,max).forEach(function(p){if(!seen[p.id]){out.push({p:p,how:'name'});seen[p.id]=1;hasOffer[p.s]=1;}});
   out=out.slice(0,max);
   if(out.length<max){
-    // kein Angebot gefunden: Normalpreise (Barcode-Treffer zuerst, dann ALDI-Sortiment per Name) – nur für Märkte ohne Angebotstreffer
+    // kein Angebot gefunden: Normalpreise (Barcode-Treffer zuerst, dann Normalpreise mit Namen-Treffer) – nur für Märkte ohne Angebotstreffer
     var regs=[];
     if(ean){var en=String(ean).replace(/\D/g,'');if(en.length===12)en='0'+en;var bys={};(KL.regByEan[en]||[]).forEach(function(r){var c=bys[r.s];if(!c||String(r.date)>String(c.date))bys[r.s]=r;});Object.keys(bys).forEach(function(s){regs.push({p:bys[s],how:'ean'});});}
     klMatchReg(name).forEach(function(p){if(!regs.some(function(x){return x.p.s===p.s;}))regs.push({p:p,how:'name'});});
@@ -486,7 +487,6 @@ function ptImg(p){
   if(!p.img)return '';
   if(p.s==='kaufland')return 'https://kaufland.media.schwarz/is/image/schwarz/'+p.img;
   if(p.s==='edeka')return 'https://offer-images.api.edeka/'+p.img+'?imwidth=160';
-  if(p.s==='aldi')return 'https://s7g10.scene7.com/is/image/aldinord/'+p.img+'?wid=160&fmt=webp-alpha';
   return '';
 }
 function ptHay(p){return p._h||(p._h=klNorm((p.brand||'')+' '+p.name+' '+(p.unit||'')+' '+(p.desc||'')));}
@@ -553,7 +553,6 @@ function ptInfoHtml(){
       if(st.status==='stale')h+='<br><span class="tag lo">⚠ letzte Aktualisierung fehlgeschlagen – alter Stand</span>';
       if(st.markets&&st.markets.length)h+='<br>Märkte: '+st.markets.map(function(m){return esc((m.name||m.id)+' ('+m.id+')');}).join(', ');
       if(st.region)h+='<br>Filiale: '+esc(st.region)+(st.wishMarket?'. Gewünscht: '+esc(st.wishMarket.name)+' – nicht einzeln abrufbar, Preise können abweichen.':'');
-      if(s==='aldi')h+='<br>ALDI-Preise sind deutschlandweit einheitlich.';
       if(st.note)h+='<br>'+esc(st.note);
     }
     var o=r.official,c=r.community;
@@ -618,7 +617,8 @@ function ptList(){
   var info='';
   if(!PT.items.length){
     var why;
-    if(PT.mode==='offers'&&!PT.q&&!PT.cat)why='Keine Angebote für '+(PT.week==='now'?'diese':'nächste')+' Woche'+(PT.store==='all'?'':' bei '+stName(PT.store))+' im Snapshot. '+(PT.week==='now'?'Schau unter „Nächste Woche“ nach oder aktualisiere im Menü ⚙️ → „Preise neu laden“.':'Die nächste Woche wird erst veröffentlicht, wenn der Händler sie freigibt.');
+    if(PT.mode==='offers'&&PT.store!=='all'&&!(KL.stores[PT.store]&&KL.stores[PT.store].offerCount))why=((KL.stores[PT.store]&&KL.stores[PT.store].note)||'Keine Angebotsdaten.')+' Unter „Normalpreise“ findest du Community-Preise.';
+    else if(PT.mode==='offers'&&!PT.q&&!PT.cat)why='Keine Angebote für '+(PT.week==='now'?'diese':'nächste')+' Woche'+(PT.store==='all'?'':' bei '+stName(PT.store))+' im Snapshot. '+(PT.week==='now'?'Schau unter „Nächste Woche“ nach oder aktualisiere im Menü ⚙️ → „Preise neu laden“.':'Die nächste Woche wird erst veröffentlicht, wenn der Händler sie freigibt.');
     else if(PT.mode==='regular'&&!PT.q&&!PT.cat)why='Keine Normalpreise'+(PT.store==='all'?'':' für '+stName(PT.store))+' im Snapshot.';
     else why='Nichts gefunden. Anderen Suchbegriff oder „Alle“ Rubriken probieren.';
     info='<div class="empty">'+esc(why)+'</div>';
@@ -710,7 +710,7 @@ function itemSheet(i){
     '<div class="fg"><label class="f">Laden (optional)</label><input id="fS" list="dlS" value="'+esc(i.shop||'')+'"></div></div>'+
     '<div class="fg"><label class="f">Barcode / EAN (optional)</label><input id="fE" inputmode="numeric" value="'+esc(i.ean||'')+'"></div>'+
     '<datalist id="dlC">'+uniq(CATS.concat(S.items.map(function(x){return x.cat;}))).map(function(c){return '<option value="'+esc(c)+'">';}).join('')+'</datalist>'+
-    '<datalist id="dlS">'+uniq(['Kaufland','Lidl','Aldi','Rewe','Edeka','dm'].concat(S.items.map(function(x){return x.shop;}))).map(function(c){return '<option value="'+esc(c)+'">';}).join('')+'</datalist>'+
+    '<datalist id="dlS">'+uniq(['Kaufland','Lidl','Aldi Süd','Netto','Rewe','Edeka','dm'].concat(S.items.map(function(x){return x.shop;}))).map(function(c){return '<option value="'+esc(c)+'">';}).join('')+'</datalist>'+
     '<div class="msg" id="fMsg"></div>'+
     '<div id="klbox"></div>'+
     '<div class="acts"><button class="btn" id="fSave">'+(isNew?'Hinzufügen':'Speichern')+'</button>'+(isNew?'':'<button class="btn dg" id="fDel">Löschen</button>')+'</div>');

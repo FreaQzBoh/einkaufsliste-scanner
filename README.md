@@ -12,9 +12,10 @@ Einkaufsliste mit Preisen, Barcode-Scanner, Lebensmittelvorrat und Preisübersic
 |---|---|---|
 | Kaufland | `filiale.kaufland.de/angebote/uebersicht.html` (Standard-Filiale der Website) | Community (Open Prices) |
 | EDEKA | `edeka.de/maerkte/<ID>/angebote/` – EDEKA Frericks (070305) und EDEKA Elskamp (070562), Bocholt | Community (Open Prices) |
-| ALDI Nord | `aldi-nord.de/angebote.html` + `angebote-vorschau.html` | `aldi-nord.de/sortiment/…` (Händler-Website) + Community |
+| ALDI SÜD | keine – `aldi-sued.de` sperrt automatische Abrufe (Access Denied), wird nicht umgangen | nur Community (Open Prices) |
+| Netto | keine – `netto-online.de` sperrt automatische Abrufe, `netto.de` zeigt Angebote nur als Prospektbilder | nur Community (Open Prices) |
 
 Community-Normalpreise: [Open Prices](https://prices.openfoodfacts.org) (Open Food Facts, ODbL) – Preise aus Kassenzetteln/Preisschildern in ganz Deutschland, jeweils mit Datum; keine offiziellen Händlerpreise.
 
-Aktualisieren: `python3 update-kaufland.py` (Einstiegspunkt; ruft `update-edeka.py`, `update-aldi.py`, `update-openprices.py` auf; scheitert ein Markt, bleiben dessen letzte Daten erhalten).
+Aktualisieren: `python3 update-kaufland.py` (Einstiegspunkt; ruft `update-edeka.py`, `update-openprices.py` auf; scheitert ein Markt, bleiben dessen letzte Daten erhalten).
 Markt-IDs stehen oben in `update-kaufland.py` (`CONFIG`). Danach committen und pushen. Web-App und Android-App laden die Datei von hier.

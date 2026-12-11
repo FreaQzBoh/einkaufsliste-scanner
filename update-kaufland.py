@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Aktualisiert kaufland-preise.json für ALLE Märkte (Kaufland, EDEKA, ALDI Nord) – Einstiegspunkt der Wochen-Routine.
+"""Aktualisiert kaufland-preise.json für ALLE Märkte (Kaufland, EDEKA, ALDI SÜD, Netto) – Einstiegspunkt der Wochen-Routine.
 
     python3 update-kaufland.py            # schreibt kaufland-preise.json neben das Skript
 
@@ -10,7 +10,8 @@ anderen werden trotzdem aktualisiert. Ausgabe: Zusammenfassung je Markt.
 Quellen (nur öffentliche Seiten, kein Login/Cookie, keine private API, keine Umgehung von Sperren):
   Kaufland   https://filiale.kaufland.de/angebote/uebersicht.html   (Angebote; Standard-Filiale der Website)
   EDEKA      update-edeka.py   -> edeka.de/maerkte/<ID>/angebote/   (Märkte in Bocholt, siehe CONFIG)
-  ALDI Nord  update-aldi.py    -> aldi-nord.de Angebote + Sortiment (Normalpreise)
+  ALDI SÜD   keine abrufbaren Angebotsdaten (aldi-sued.de sperrt automatische Abrufe: Access Denied)
+  Netto      keine abrufbaren Angebotsdaten (netto-online.de sperrt Abrufe, netto.de zeigt Angebote nur als Prospektbilder)
   Normalpreise der Community (Open Prices, ODbL): update-openprices.py je Kette
 
 Neuen Markt hinzufügen: Eintrag in CONFIG["stores"] ergänzen (Name, Farbe, optional offers-Skript und openprices-Kette)
@@ -39,11 +40,16 @@ CONFIG = {
             "name": "EDEKA", "color": "#0a5ba8", "script": "update-edeka.py", "openprices": "edeka",
             "markets": ["070305", "070562"],  # EDEKA Frericks (Moltkestr. 11) + EDEKA Elskamp (Robert-Koch-Ring 34), beide 46397 Bocholt
         },
-        "aldi": {
-            "name": "ALDI Nord", "color": "#00a0e1", "script": "update-aldi.py", "openprices": "aldi",
+        "aldisued": {
+            "name": "ALDI SÜD", "color": "#00a0e1", "openprices": "aldisued",
+            "note": "Keine Angebotsdaten: aldi-sued.de sperrt automatische Abrufe (Access Denied). Nur Normalpreise aus Community-Daten.",
+        },
+        "netto": {
+            "name": "Netto", "color": "#e6b800", "openprices": "netto",
+            "note": "Keine Angebotsdaten: netto-online.de sperrt automatische Abrufe (Access Denied), netto.de zeigt Angebote nur als Prospektbilder. Nur Normalpreise aus Community-Daten.",
         },
     },
-    "min_offers": {"kaufland": 300, "edeka": 30, "aldi": 100},
+    "min_offers": {"kaufland": 300, "edeka": 30},
 }
 
 def fetch(url):
@@ -264,8 +270,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=os.path.join(HERE, "kaufland-preise.json"))
     ap.add_argument("--html", help="Kaufland: statt Abruf eine gespeicherte Seite einlesen (Test)")
-    ap.add_argument("--only", help="nur diese Märkte aktualisieren (Komma-getrennt), z. B. edeka,aldi")
-    ap.add_argument("--no-regular", action="store_true", help="Normalpreise (Open Prices / ALDI-Sortiment) nicht neu abrufen")
+    ap.add_argument("--only", help="nur diese Märkte aktualisieren (Komma-getrennt), z. B. edeka")
+    ap.add_argument("--no-regular", action="store_true", help="Normalpreise (Open Prices) nicht neu abrufen")
     a = ap.parse_args()
     now = datetime.now(ZoneInfo("Europe/Berlin")).replace(microsecond=0).isoformat()
     prev = load_prev(a.out)
@@ -304,7 +310,7 @@ def main():
                     res = kaufland_run()
             else:
                 extra = ["--markets", ",".join(cfg["markets"])] if cfg.get("markets") else []
-                res = run_child(cfg["script"], extra + (["--no-regular"] if a.no_regular and sid == "aldi" else []))
+                res = run_child(cfg["script"], extra)
             lst = res["offers"]
             if len(lst) < CONFIG["min_offers"].get(sid, 1):
                 raise RuntimeError(f"nur {len(lst)} Angebote (< {CONFIG['min_offers'].get(sid, 1)}), Daten unplausibel")
@@ -320,7 +326,7 @@ def main():
             if res.get("markets"):
                 info["markets"] = res["markets"]
             if res.get("regular") is not None:
-                regular.setdefault(sid, {})["official"] = (res["regular"], res["checkedAt"], res.get("regularInfo", {}))
+                regular.setdefault(sid, {})["official"] = (res["regular"], res["checkedAt"], res.get("regularInfo", {}), res.get("regularSource", ""))
             elif res.get("regularError"):
                 log.append(f"WARNUNG {cfg['name']}: Normalpreise (Sortiment) nicht erneuert: {res['regularError']}")
             ok_any = True
@@ -335,7 +341,7 @@ def main():
             log.append(f"FEHLER {cfg['name']}: {e} -> {len(offers[sid])} Angebote vom {info['checkedAt'][:10] or '?'} behalten")
         st[sid] = info
 
-    # --- Normalpreise: ALDI (offizielles Sortiment, bei ALDI-Lauf) + Community (Open Prices) ------------------------
+    # --- Normalpreise: offiziell (falls ein Markt-Skript "regular" liefert) + Community (Open Prices) ------------------------
     prev_reg = prev.get("regular") or {}
     prev_ri = prev.get("regularInfo") or {}
     for sid, cfg in stores_cfg.items():
@@ -348,7 +354,7 @@ def main():
                 r["date"] = off[1][:10]
                 r["cat"] = classify(r["name"], "", r.get("cat"))
             items += off[0]
-            ri["official"] = {"count": len(off[0]), "checkedAt": off[1], "source": "https://www.aldi-nord.de/sortiment.html", **off[2]}
+            ri["official"] = {"count": len(off[0]), "checkedAt": off[1], "source": off[3], **off[2]}
         else:
             keep = [r for r in prev_reg.get(sid, []) if r.get("src") == "official"]
             if keep:
@@ -392,7 +398,7 @@ def main():
     data = {
         "format": 2,
         "source": URL,
-        "sourceNote": "Öffentliche Seiten von Kaufland, EDEKA und ALDI Nord (Angebote) sowie Open Prices (Community-Normalpreise). Angebotspreise sind keine Regalpreise.",
+        "sourceNote": "Öffentliche Seiten von Kaufland und EDEKA (Angebote) sowie Open Prices (Community-Normalpreise). Angebotspreise sind keine Regalpreise.",
         "region": kl_meta["region"],
         "checkedAt": kl_meta["checkedAt"],
         "checkedDate": kl_meta["checkedDate"],

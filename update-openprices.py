@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Normalpreise (keine Angebote) für Märkte in Deutschland aus Open Prices (Kaufland, Edeka, Aldi Nord).
+"""Normalpreise (keine Angebote) für Märkte in Deutschland aus Open Prices (Kaufland, Edeka, ALDI SÜD, Netto).
 
 Quelle: https://prices.openfoodfacts.org (Open Food Facts / Open Prices, öffentliche API, ohne Konto,
 Daten unter ODbL). Community-Preise aus Kassenzetteln und Preisschildern – keine offiziellen Kaufland-Preise.
@@ -8,7 +8,7 @@ markiert, Preis je Packung). Es wird nichts geschätzt oder ergänzt.
 
 Wird von update-kaufland.py aufgerufen; einzeln:  python3 update-openprices.py [--out regular.json]
 """
-import argparse, json, sys, time, urllib.parse, urllib.request
+import argparse, json, re, sys, time, urllib.parse, urllib.request
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
@@ -25,10 +25,11 @@ def get(url):
 
 # Suchbegriff (osm_name enthält) und Prüfung, ob der Markt wirklich zur Kette gehört
 CHAINS = {
-    "kaufland": {"like": "Kaufland", "match": lambda n: n.startswith("kaufland")},
-    "edeka": {"like": "Edeka", "match": lambda n: n.startswith("edeka") or n.startswith("e center") or n.startswith("e-center")},
-    # "Aldi" ohne Zusatz ist nicht eindeutig Nord oder Süd -> nur Märkte, die ausdrücklich "Nord" nennen
-    "aldi": {"like": "Aldi", "match": lambda n: n.startswith("aldi") and "nord" in n and "süd" not in n and "sued" not in n},
+    "kaufland": {"like": "Kaufland", "match": lambda n, b: n.startswith("kaufland")},
+    "edeka": {"like": "Edeka", "match": lambda n, b: n.startswith(("edeka", "e center", "e-center"))},
+    # Name oder Marke muss ausdrücklich "Süd" nennen (Märkte der anderen ALDI-Gruppe werden ausgeschlossen)
+    "aldisued": {"like": "Aldi", "match": lambda n, b: n.startswith("aldi") and any(x in (n + " " + b) for x in ("süd", "sued", "south")) and "nord" not in (n + " " + b)},
+    "netto": {"like": "Netto", "match": lambda n, b: (n.startswith("netto") or b.startswith("netto")) and not any(x in n for x in ("dansk", "danmark", "stavenhagen-"))},
 }
 
 
@@ -59,7 +60,8 @@ def build(items, checked_at, chain="kaufland"):
             stats["nocode"] += 1
             continue
         nm = str(loc.get("osm_name") or loc.get("osm_brand") or "").lower()
-        if not CHAINS[chain]["match"](nm):
+        br = str(loc.get("osm_brand") or "").lower()
+        if not CHAINS[chain]["match"](nm, br):
             stats["nobrand"] += 1
             continue
         if it.get("price_is_discounted"):
@@ -86,6 +88,8 @@ def build(items, checked_at, chain="kaufland"):
         name = (p.get("product_name") or it.get("product_name") or "").strip()
         if not name:
             continue
+        if chain == "aldisued" and re.search(r"aldi\s*n(or|o)rd", name, re.I):
+            continue  # Produktname gehört zur anderen ALDI-Gruppe (Kassenbon-Verwechslung) -> nicht übernehmen
         proof = it.get("proof") or {}
         prices = [o["price"] for o in obs[code]]
         out.append({
