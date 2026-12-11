@@ -12,6 +12,8 @@ Quellen (nur öffentliche Seiten, kein Login/Cookie, keine private API, keine Um
   EDEKA      update-edeka.py   -> edeka.de/maerkte/<ID>/angebote/   (Märkte in Bocholt, siehe CONFIG)
   ALDI SÜD   keine abrufbaren Angebotsdaten (aldi-sued.de sperrt automatische Abrufe: Access Denied)
   Netto      keine abrufbaren Angebotsdaten (netto-online.de sperrt Abrufe, netto.de zeigt Angebote nur als Prospektbilder)
+  Handelshof update-handelshof.py -> handelshof.de/angebote/bocholt (Großhandel für Gewerbekunden; Top-Artikel = Angebote,
+             DNP = Dauerniedrigpreise als Normalpreise; Open Prices hat keine Handelshof-Märkte; Preisbasis netto/brutto unbekannt)
   Normalpreise der Community (Open Prices, ODbL): update-openprices.py je Kette
 
 Neuen Markt hinzufügen: Eintrag in CONFIG["stores"] ergänzen (Name, Farbe, optional offers-Skript und openprices-Kette)
@@ -48,8 +50,14 @@ CONFIG = {
             "name": "Netto", "color": "#e6b800", "openprices": "netto",
             "note": "Keine Angebotsdaten: netto-online.de sperrt automatische Abrufe (Access Denied), netto.de zeigt Angebote nur als Prospektbilder. Nur Normalpreise aus Community-Daten.",
         },
+        "handelshof": {
+            "name": "Handelshof", "color": "#d4001a", "script": "update-handelshof.py",
+            "markets": ["bocholt"],  # Handelshof Bocholt, Dingdener Straße 203 (Cash & Carry, nur für Gewerbekunden)
+            "b2b": True,
+            "note": "Großhandel (Cash & Carry): Verkauf nur an Gewerbetreibende mit Einkaufsausweis. Die Handelshof-Seite nennt nicht, ob die Preise netto (ohne MwSt) oder brutto sind – die Preise sind unverändert übernommen und werden nicht mit Supermarktpreisen verglichen. Angebote: nur die „Top-Artikel“ der Woche (Prospekte sind PDF/Bilder und werden nicht gelesen). Normalpreise: nur die Dauerniedrigpreise der Seite.",
+        },
     },
-    "min_offers": {"kaufland": 300, "edeka": 30},
+    "min_offers": {"kaufland": 300, "edeka": 30, "handelshof": 3},
 }
 
 def fetch(url):
@@ -181,13 +189,14 @@ GROUPS = ["Obst & Gemüse", "Fleisch, Fisch & Wurst", "Milch, Käse & Eier", "Br
 OG, FL, MI, BR, GE, SU, TK, VO, DR, TI, SO = GROUPS
 
 KEYWORDS = [  # Reihenfolge = Priorität
+    (VO, r"grundsauce|sauce zu braten|bratensauce|bratensoße|antipasti|balsamico|aceto\b|backpulver|pflanzenöl|rapsöl|speiseöl|sonnenblumenöl"),
     (TI, r"hundefutter|katzenfutter|katzen|hunde|tiernahrung|tierfutter|whiskas|pedigree|sheba|felix|vogelfutter|wildvogel|nager|tierbedarf|katzenstreu"),
     (DR, r"shampoo|duschgel|dusche|zahnpasta|zahnbürste|zahncreme|mundspül|waschmittel|spülmittel|weichspüler|toilettenpapier|küchenrolle|taschentuch|windel|deo\b|deodorant|handcreme|gesichtscreme|körperlotion|seife|rasier|tampon|damenbinde|reiniger|müllbeutel|müllsäcke|spülmaschinen|geschirrspül|haarspray|haarfarbe|haarkur|pflegespül|lippen|kosmetik|sonnencreme|feuchttücher|alufolie|frischhaltefolie|backpapier|gefrierbeutel|haushaltsreiniger|wc-|entkalker|badreiniger"),
-    (GE, r"wasser\b|mineralwasser|saft\b|säfte|limo|cola|fanta|sprite|schorle|bier\b|pils|radler|weizen\b|wein\b|rotwein|weißwein|rosé|sekt\b|prosecco|champagner|vodka|wodka|whisk|gin\b|rum\b|likör|spirituos|korn\b|brandy|cognac|aperol|glühwein|kaffee|espresso|cappuccino|\btee\b|teebeutel|energy|getränk|drink\b|smoothie|nektar|eistee|iced tea|kakaogetränk|tonic|ginger|malz|kapseln|pads"),
-    (FL, r"fleisch|hack\b|hackfleisch|schnitzel|steak|wurst\b|würstchen|bratwurst|schinken|salami|speck\b|hähnchen|hühnchen|huhn|pute|geflügel|lachs|fisch|thunfisch|garnele|filet|rind|schwein|gulasch|kotelett|aufschnitt|leberwurst|mett\b|brät|keule|schenkel|wiener|bockwurst|frikadelle|gyros|rouladen|braten\b|rippchen|nackensteak|forelle|hering|matjes|krabben"),
-    (MI, r"milch|joghurt|jogurt|quark|käse|butter\b|sahne|\beier\b|\bei\b|mozzarella|gouda|edamer|frischkäse|schmand|margarine|skyr|kefir|buttermilch|camembert|parmesan|feta|halloumi|schlagsahne|crème fraîche|creme fraiche|bergkäse|emmentaler|rahm|ghee|harzer"),
+    (GE, r"wasser\b|mineralwasser|saft\b|säfte|limo|(?<!cho)cola|fanta|sprite|schorle|biere?\b|pils|radler|weizen\b|wein\b|rotwein|weißwein|rosé|sekt\b|prosecco|champagner|vodka|wodka|whisk|gin\b|rum\b|likör|spirituos|korn\b|brandy|cognac|aperol|glühwein|kaffee|espresso|cappuccino|\btee\b|teebeutel|energy|getränk|drink\b|smoothie|nektar|eistee|iced tea|kakaogetränk|tonic|ginger|malz|kapseln|pads"),
+    (FL, r"muschel|fleisch|hack\b|hackfleisch|schnitzel|steak|wurst\b|würstchen|bratwurst|schinken|salami|speck\b|hähnchen|hühnchen|huhn|pute|geflügel|lachs|fisch|thunfisch|garnele|filet|rind|schwein|gulasch|kotelett|aufschnitt|leberwurst|mett\b|brät|keule|schenkel|wiener|bockwurst|frikadelle|gyros|rouladen|braten\b|rippchen|nackensteak|forelle|hering|matjes|krabben"),
+    (MI, r"zottarella|milch|joghurt|jogurt|quark|käse|butter\b|sahne|\beier\b|\bei\b|mozzarella|gouda|edamer|frischkäse|schmand|margarine|skyr|kefir|buttermilch|camembert|parmesan|feta|halloumi|schlagsahne|crème fraîche|creme fraiche|bergkäse|emmentaler|rahm|ghee|harzer"),
     (BR, r"\bbrot\b|brötchen|toast\b|croissant|baguette|brezel|laugen|vollkornbrot|knäcke|ciabatta|fladenbrot|brioche|backwaren|aufbackbrötchen|zopf"),
-    (TK, r"tiefkühl|\btk\b|pizza|pommes|fischstäbchen|lasagne|nuggets|eiscreme|speiseeis|\beis\b|crepes|baguette-|backofen|mikrowelle|fertiggericht|knödel|kroketten|rösti|schlemmer|tiefgekühlt|gnocchi"),
+    (TK, r"tiefkühl|\btk\b|pizza|pommes|fischstäbchen|lasagne|nuggets|eiscreme|speiseeis|\beis\b|crepes|baguette-|backofen|mikrowelle|fertiggericht|knödel|kroketten|rösti|schlemmer|tiefgekühlt|tiefgefroren|gnocchi"),
     (SU, r"schokolade|schoko|praline|keks|gummibär|fruchtgummi|bonbon|chips\b|riegel|erdnuss|nüsse|nuss\b|knabber|lebkuchen|stollen|gebäck|kuchen|weihnachtsmann|nikolaus|popcorn|cracker|salzgebäck|marzipan|dragee|waffel|spekulatius|süßigkeit|pudding|lakritz|tafel|dominosteine|printen|christstollen|tortilla|snack|kaugummi|nougat|konfekt|toffee|müsliriegel|trockenfrüchte|mandel|studentenfutter"),
     (VO, r"nudel|spaghetti|penne|pasta\b|reis\b|mehl\b|zucker|salz\b|\böl\b|olivenöl|essig|ketchup|senf\b|mayo|soße|sauce|konserve|dose\b|bohnen|linsen|mais\b|müsli|cornflakes|haferflocken|marmelade|konfitüre|honig|nutella|aufstrich|suppe|gewürz|pesto|passata|brühe|backmischung|couscous|püree|sauerkraut|ravioli|eintopf|erbsen|kichererbsen|tomatenmark|hefe\b|backpulver|puddingpulver|sirup|gelee|kompott|mus\b|mark\b|cerealien|porridge|vorrat|thunfisch in|sardinen|hering in|oliven|kapern|tahini|sojasauce"),
     (OG, r"apfel|äpfel|birne|banane|orange|mandarine|clementine|zitrone|limette|traube|beere|tomate|gurke|paprika|salat\b|kartoffel|zwiebel|karotte|möhre|brokkoli|blumenkohl|kohl\b|pilz|champignon|avocado|ananas|mango|kiwi|spargel|lauch|knoblauch|ingwer|radieschen|rucola|spinat|zucchini|aubergine|kürbis|obst|gemüse|melone|nektarine|pfirsich|pflaume|kräuter|petersilie|basilikum|sellerie|fenchel|rosenkohl|rote bete|kohlrabi|mais-|feldsalat|datteln|granatapfel|physalis|maronen|grapefruit|pomelo|trauben"),
@@ -288,6 +297,8 @@ def main():
             info["note"] = cfg["note"]
         if "wishMarket" in cfg:
             info["wishMarket"] = cfg["wishMarket"]
+        if cfg.get("b2b"):
+            info["b2b"] = True
         want = (only is None or sid in only)
         prev_info = prev_stores.get(sid, {})
         if not (cfg.get("builtin") or cfg.get("script")):
@@ -352,7 +363,7 @@ def main():
             for r in off[0]:
                 r["src"] = "official"
                 r["date"] = off[1][:10]
-                r["cat"] = classify(r["name"], "", r.get("cat"))
+                r["cat"] = classify(r["name"], r.get("qty") or "", r.get("cat"))
             items += off[0]
             ri["official"] = {"count": len(off[0]), "checkedAt": off[1], "source": off[3], **off[2]}
         else:

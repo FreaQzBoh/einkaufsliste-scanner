@@ -258,13 +258,14 @@ function render(){
 }
 function setBadge(id,n){var e=$(id);e.textContent=n;e.classList.toggle('hide',!n);}
 
-/* ======================= PREISE (Snapshot kaufland-preise.json: Kaufland, EDEKA, ALDI SÜD, Netto) ======================= */
+/* ======================= PREISE (Snapshot kaufland-preise.json: Kaufland, EDEKA, ALDI SÜD, Netto, Handelshof) ======================= */
 var KLKEY='einkaufsliste_kaufland_v1';
 var KL={data:null,list:[],byEan:{},byId:{},memo:{},state:'laden',ver:0,stores:{},order:[],offers:[],regAll:[],regList:[],regByEan:{}};
-var STORE_DEF={kaufland:{name:'Kaufland',color:'#e10915'},edeka:{name:'EDEKA',color:'#0a5ba8'},aldisued:{name:'ALDI SÜD',color:'#00a0e1'},netto:{name:'Netto',color:'#e6b800'}};
+var STORE_DEF={kaufland:{name:'Kaufland',color:'#e10915'},edeka:{name:'EDEKA',color:'#0a5ba8'},aldisued:{name:'ALDI SÜD',color:'#00a0e1'},netto:{name:'Netto',color:'#e6b800'},handelshof:{name:'Handelshof',color:'#d4001a'}};
 var GROUP2CAT={'Obst & Gemüse':'Obst & Gemüse','Fleisch, Fisch & Wurst':'Fleisch & Fisch','Milch, Käse & Eier':'Milch & Käse','Brot & Backwaren':'Brot & Backwaren','Getränke':'Getränke','Süßes & Snacks':'Süßes & Snacks','Tiefkühl & Fertiggerichte':'Tiefkühl','Vorrat & Konserven':'Konserven & Trockenware','Drogerie & Haushalt':'Drogerie','Tierbedarf':'Sonstiges','Sonstiges':'Sonstiges'};
 var KL_STOP={und:1,oder:1,mit:1,von:1,fuer:1,der:1,die:1,das:1,ein:1,eine:1,den:1,dem:1,stk:1,stueck:1,packung:1,pack:1,pkg:1,flasche:1,dose:1,glas:1,gramm:1,liter:1,versch:1,sorten:1};
 function stName(s){return (KL.stores[s]&&KL.stores[s].name)||(STORE_DEF[s]&&STORE_DEF[s].name)||String(s||'Kaufland');}
+function klB2b(s){return !!(KL.stores[s]&&KL.stores[s].b2b);}
 function stColor(s){return (KL.stores[s]&&KL.stores[s].color)||(STORE_DEF[s]&&STORE_DEF[s].color)||'#888';}
 function pad2(n){return (n<10?'0':'')+n;}
 function todayISO(){var d=new Date();return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate());}
@@ -278,16 +279,18 @@ function klStand(){return KL.data?dDE(KL.data.checkedDate):'';}
 function storeStand(s){var st=KL.stores[s];var d=(st&&st.checkedAt)?String(st.checkedAt).slice(0,10):(KL.data?KL.data.checkedDate:'');return d;}
 function ageDays(iso){return iso?Math.round((today0()-new Date(iso+'T00:00:00'))/86400000):0;}
 function regSrcLabel(p){return p.src==='official'?'Website des Händlers':'Community';}
-function regLabel(p){return 'Normalpreis ('+regSrcLabel(p)+', Stand '+dDE(p.date)+')';}
+function regLabel(p){return (p.proof==='dnp'?'Dauerniedrigpreis (':'Normalpreis (')+regSrcLabel(p)+', Stand '+dDE(p.date)+')';}
 function klRef(p){var r={id:p.id,name:p.name,price:p.price,validFrom:p.validFrom||'',validTo:p.validTo||'',checked:p.reg?(p.date||''):storeStand(p.s||'kaufland'),s:p.s||'kaufland'};if(p.reg)r.reg=1;return r;}
 function klSearchUrl(n){return 'https://www.kaufland.de/s/?search_value='+encodeURIComponent(n||'');}
 function klSet(d,fromCache){
   if(d.others)delete d.others.aldi;if(d.regular)delete d.regular.aldi;if(d.stores)delete d.stores.aldi; // entfernter Laden (alte Zwischenspeicher)
   KL.data=d;KL.ver++;KL.list=[];KL.byEan={};KL.byId={};KL.memo={};KL.offers=[];KL.regAll=[];KL.regList=[];KL.regByEan={};KL.state=fromCache?'cache':'ok';
   KL.stores=d.stores||{kaufland:{name:'Kaufland',checkedAt:d.checkedAt,status:'ok',offerCount:d.products.length}};
-  var ord=['kaufland','edeka','aldisued','netto'];Object.keys(KL.stores).forEach(function(k){if(ord.indexOf(k)<0)ord.push(k);});KL.order=ord;
+  var ord=['kaufland','edeka','aldisued','netto','handelshof'];Object.keys(KL.stores).forEach(function(k){if(ord.indexOf(k)<0)ord.push(k);});KL.order=ord;
   function addOffer(p,s){
-    p.s=s;var e={p:p,t:klTokens(p.name).map(klStem)};KL.list.push(e);KL.byId[p.id]=p;KL.offers.push(p);
+    p.s=s;var e={p:p,t:klTokens(p.name).map(klStem)};KL.byId[p.id]=p;KL.offers.push(p);
+    if(klB2b(s))return; // Großhandel (netto/brutto unklar): nur im Tab Preise, nie als automatischer Preisvorschlag
+    KL.list.push(e);
     if(p.ean){(KL.byEan[p.ean]=KL.byEan[p.ean]||[]).push(p);}
   }
   d.products.forEach(function(p){addOffer(p,'kaufland');});
@@ -297,6 +300,7 @@ function klSet(d,fromCache){
     reg[s].forEach(function(r,n){
       r.s=s;r.reg=1;r.id='r|'+s+'|'+n;r.unit=r.qty||'';
       KL.byId[r.id]=r;KL.regAll.push(r);
+      if(klB2b(s))return;
       if(r.ean){(KL.regByEan[r.ean]=KL.regByEan[r.ean]||[]).push(r);}
       else KL.regList.push({p:r,t:klTokens(r.name+' '+(r.brand||'')).map(klStem)});
     });
@@ -444,7 +448,7 @@ function klRowBlock(i){
   if(!KL.data)return '';
   var h='',today=todayISO(),m=null,c=klCands(i.name,i.ean,1)[0];
   if(c)m=c.p;
-  var ks=i.kl?stName(i.kl.s||'kaufland'):'';
+  var ks=i.kl?stName(i.kl.s||'kaufland')+(klB2b(i.kl.s)?' (Großhandel, netto/brutto unklar)':''):'';
   if(i.kl&&i.price===i.kl.price){
     if(i.kl.reg)h+='<div><span class="tag ok">🏷 '+esc(ks)+' · Normalpreis</span> Stand '+dDE(i.kl.checked)+'</div>';
     else if(i.kl.validTo<today)h+='<div><span class="tag lo">⚠ '+esc(ks)+'-Angebot abgelaufen ('+dShort(i.kl.validTo)+')</span> Preis prüfen</div>';
@@ -487,6 +491,7 @@ function ptImg(p){
   if(!p.img)return '';
   if(p.s==='kaufland')return 'https://kaufland.media.schwarz/is/image/schwarz/'+p.img;
   if(p.s==='edeka')return 'https://offer-images.api.edeka/'+p.img+'?imwidth=160';
+  if(p.s==='handelshof')return 'https://www.handelshof.de/.imaging/focalpoint/block-1-1/400x'+p.img;
   return '';
 }
 function ptHay(p){return p._h||(p._h=klNorm((p.brand||'')+' '+p.name+' '+(p.unit||'')+' '+(p.desc||'')));}
@@ -584,6 +589,7 @@ function ptCard(p){
   if(!reg&&p.appPrice)sub.push('mit EDEKA-App <b>'+eur(p.appPrice)+'</b>');
   if(!reg&&p.deposit)sub.push('+ '+eur(p.deposit)+' Pfand');
   if(sub.length)h+='<div class="pu">'+sub.join(' · ')+'</div>';
+  if(klB2b(p.s))h+='<div class="pu"><span class="tag wa">Großhandel · nur für Gewerbekunden · netto/brutto nicht angegeben</span></div>';
   if(reg){
     var age=ageDays(p.date);
     h+='<div class="pu">'+esc(regLabel(p))+(age>365?' <span class="tag lo">älter als ein Jahr</span>':age>180?' <span class="tag wa">älter als 6 Monate</span>':'')+(p.city&&p.src!=='official'?' · '+esc(p.city):'')+(p.n>1?' · '+p.n+' Meldungen ('+eur(p.min)+'–'+eur(p.max)+')':'')+'</div>';
@@ -710,7 +716,7 @@ function itemSheet(i){
     '<div class="fg"><label class="f">Laden (optional)</label><input id="fS" list="dlS" value="'+esc(i.shop||'')+'"></div></div>'+
     '<div class="fg"><label class="f">Barcode / EAN (optional)</label><input id="fE" inputmode="numeric" value="'+esc(i.ean||'')+'"></div>'+
     '<datalist id="dlC">'+uniq(CATS.concat(S.items.map(function(x){return x.cat;}))).map(function(c){return '<option value="'+esc(c)+'">';}).join('')+'</datalist>'+
-    '<datalist id="dlS">'+uniq(['Kaufland','Lidl','Aldi Süd','Netto','Rewe','Edeka','dm'].concat(S.items.map(function(x){return x.shop;}))).map(function(c){return '<option value="'+esc(c)+'">';}).join('')+'</datalist>'+
+    '<datalist id="dlS">'+uniq(['Kaufland','Lidl','Aldi Süd','Netto','Rewe','Edeka','dm','Handelshof'].concat(S.items.map(function(x){return x.shop;}))).map(function(c){return '<option value="'+esc(c)+'">';}).join('')+'</datalist>'+
     '<div class="msg" id="fMsg"></div>'+
     '<div id="klbox"></div>'+
     '<div class="acts"><button class="btn" id="fSave">'+(isNew?'Hinzufügen':'Speichern')+'</button>'+(isNew?'':'<button class="btn dg" id="fDel">Löschen</button>')+'</div>');
@@ -1179,7 +1185,7 @@ if(NATIVE&&window.Capacitor.Plugins&&window.Capacitor.Plugins.App){
 if(!NATIVE&&'serviceWorker' in navigator&&(location.protocol==='https:'||location.hostname==='localhost')){
   window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){});});
 }
-window.__app={S:S,render:render,KL:KL,PT:PT,klLoad:klLoad,klSet:klSet,showTab:showTab};
+window.__app={S:S,render:render,KL:KL,PT:PT,klLoad:klLoad,klSet:klSet,showTab:showTab,klCands:klCands};
 })();
 </script>
 </body>
